@@ -109,7 +109,7 @@ fun AppRoot(onExit: () -> Unit, setKeepOn: (Boolean) -> Unit) {
                 TipOverlay()
                 ToastView()
                 if (Ui.splash) Splash()
-                if (Ark.on) Arkanoid()
+                if (Sach.on) ChessScreen()
             }
         }
     }
@@ -130,7 +130,7 @@ fun AppRoot(onExit: () -> Unit, setKeepOn: (Boolean) -> Unit) {
     LaunchedEffect(keep) { setKeepOn(keep) }
     BackHandler {
         when {
-            Ark.on -> Ark.on = false
+            Sach.on -> Sach.on = false
             Ui.tip != null -> Ui.tip = null
             Ui.sheet != null -> Ui.close()
             Ui.moodSeat >= 0 -> Ui.moodSeat = -1
@@ -337,7 +337,7 @@ private fun MenuScreen(onExit: () -> Unit) {
             if (holdFish) {
                 holdP.snapTo(0f)
                 holdP.animateTo(1f, androidx.compose.animation.core.tween(7000, easing = androidx.compose.animation.core.LinearEasing))
-                holdFish = false; holdP.snapTo(0f); Ark.on = true
+                holdFish = false; holdP.snapTo(0f); Sach.on = true
             } else holdP.snapTo(0f)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -363,6 +363,16 @@ private fun MenuScreen(onExit: () -> Unit) {
             }
         }
         if (holdFish && holdP.value > 0.02f) FishLoader(holdP.value)
+        LaunchedEffect(Unit) { while (true) { Sach.pollInvites(); kotlinx.coroutines.delay(8000) } }
+        Sach.invites.firstOrNull()?.let { c ->
+            Row(Modifier.align(Alignment.TopCenter).padding(top = 58.dp).zIndex(40f).clip(RoundedCornerShape(16.dp)).background(Color(0xF0241A12))
+                .border(1.dp, Color(0xFFF2DDB0), RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                T("♞ " + L("${c.wname} tě vyzývá na šachy", "${c.wname} challenges you to chess", "${c.wname} fordert dich zum Schach"), 14.sp, Color(0xFFF2DDB0), FontWeight.Bold)
+                Btn(L("Hrát", "Play", "Spielen"), BK.GOLD, Modifier.width(80.dp), height = 32.dp) { Sach.answer(c, true) }
+                Btn(L("Ne", "No", "Nein"), BK.GHOST, Modifier.width(56.dp), height = 32.dp) { Sach.answer(c, false) }
+            }
+        }
         // left: me
         Column(
             Modifier.align(Alignment.CenterStart).padding(start = 16.dp, top = 40.dp).width(236.dp)

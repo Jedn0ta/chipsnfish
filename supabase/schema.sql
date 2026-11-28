@@ -1627,23 +1627,89 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
--- hidden brick game: best score per player, top 6 among friends
+-- hidden chess: games between two friends (the phones check the rules, the server keeps order)
 -- ---------------------------------------------------------------------
-alter table cf_profiles add column if not exists ark int not null default 0;
+create table if not exists cf_chess (
+  id bigserial primary key,
+  white uuid not null,
+  black uuid not null,
+  moves text[] not null default '{}',
+  status text not null default 'invite',      -- invite · play · over · no
+  result text,
+  created timestamptz not null default now(),
+  updated timestamptz not null default now()
+);
+alter table cf_chess enable row level security;
+create index if not exists cf_chess_black on cf_chess(black, status);
+create index if not exists cf_chess_white on cf_chess(white, status);
 
-create or replace function cf_ark_save(p_score int) returns void language plpgsql security definer set search_path = public as $$
+create or replace function cf_chess_json(c cf_chess) returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('id', c.id, 'white', c.white, 'black', c.black,
+    'wname', (select name from cf_profiles where uid = c.white), 'bname', (select name from cf_profiles where uid = c.black),
+    'wimg', (select img from cf_profiles where uid = c.white), 'bimg', (select img from cf_profiles where uid = c.black),
+    'moves', to_jsonb(c.moves), 'status', c.status, 'result', c.result)
+$$;
+
+-- invite a friend; the one who invites plays white
+create or replace function cf_chess_invite(p_to uuid) returns bigint language plpgsql security definer set search_path = public as $$
+declare u uuid := cf_me(); i bigint;
 begin
-  insert into cf_profiles(uid) values (cf_me()) on conflict do nothing;
-  update cf_profiles set ark = greatest(ark, least(coalesce(p_score, 0), 9999999)) where uid = cf_me();
+  if u is null or p_to is null or p_to = u then raise exception 'bad opponent'; end if;
+  if not cf_visible(p_to) then raise exception 'not a friend'; end if;
+  update cf_chess set status = 'no', updated = now() where white = u and status = 'invite';
+  insert into cf_chess(white, black) values (u, p_to) returning id into i;
+  return i;
 end $$;
 
-create or replace function cf_ark_top() returns jsonb language plpgsql security definer set search_path = public as $$
+-- invites waiting for me and games I'm playing
+create or replace function cf_chess_my() returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := cf_me();
 begin
-  return (select coalesce(jsonb_agg(jsonb_build_object('name', x.name, 'score', x.ark, 'me', x.uid = u) order by x.ark desc), '[]')
-    from (select p.uid, p.name, p.ark from cf_profiles p
-           where p.ark > 0 and coalesce(btrim(p.name), '') <> '' and (p.uid = u or cf_visible(p.uid))
-           order by p.ark desc limit 6) x);
+  update cf_chess set status = 'no' where status = 'invite' and created < now() - interval '10 minutes';
+  update cf_chess set status = 'over', result = coalesce(result, 'abandoned') where status = 'play' and updated < now() - interval '2 days';
+  return (select coalesce(jsonb_agg(cf_chess_json(c) order by c.updated desc), '[]') from cf_chess c
+           where (c.black = u and c.status = 'invite') or ((c.white = u or c.black = u) and c.status = 'play'));
+end $$;
+
+create or replace function cf_chess_get(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := cf_me(); c cf_chess;
+begin
+  select * into c from cf_chess where id = p_id and (white = u or black = u);
+  if not found then raise exception 'no such game'; end if;
+  return cf_chess_json(c);
+end $$;
+
+create or replace function cf_chess_answer(p_id bigint, p_yes boolean) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := cf_me(); c cf_chess;
+begin
+  update cf_chess set status = case when p_yes then 'play' else 'no' end, updated = now()
+   where id = p_id and black = u and status = 'invite' returning * into c;
+  if not found then raise exception 'invite is gone'; end if;
+  return cf_chess_json(c);
+end $$;
+
+-- one move (UCI like e2e4 / e7e8q); p_end closes the game (mate, stalemate, draw)
+create or replace function cf_chess_move(p_id bigint, p_ply int, p_move text, p_end text default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := cf_me(); c cf_chess;
+begin
+  select * into c from cf_chess where id = p_id for update;
+  if not found or c.status <> 'play' then raise exception 'game is not running'; end if;
+  if coalesce(array_length(c.moves, 1), 0) <> p_ply then raise exception 'out of sync'; end if;
+  if (p_ply % 2 = 0 and u <> c.white) or (p_ply % 2 = 1 and u <> c.black) then raise exception 'not your move'; end if;
+  if p_move !~ '^[a-h][1-8][a-h][1-8][qrbn]?$' then raise exception 'bad move'; end if;
+  update cf_chess set moves = moves || p_move, updated = now(),
+    status = case when p_end is null then status else 'over' end, result = coalesce(left(p_end, 40), result)
+   where id = p_id returning * into c;
+  return cf_chess_json(c);
+end $$;
+
+create or replace function cf_chess_resign(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := cf_me(); c cf_chess;
+begin
+  update cf_chess set status = 'over', result = case when u = white then 'resign:white' else 'resign:black' end, updated = now()
+   where id = p_id and (white = u or black = u) and status in ('play', 'invite') returning * into c;
+  if not found then raise exception 'no such game'; end if;
+  return cf_chess_json(c);
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -1660,7 +1726,7 @@ begin
                      'cf_group_rename','cf_groups','cf_my_tables','cf_ping',
                      'cf_friend_add','cf_friend_remove','cf_friends','cf_invite','cf_inbox','cf_inbox_dismiss',
                      'cf_wallet','cf_say','cf_drink','cf_earn','cf_fame','cf_cup_propose','cf_cup_vote','cf_delete_me',
-                     'cf_hat_buy','cf_hat_wear','cf_my_hats','cf_say_text','cf_friend_code','cf_friend_add_code','cf_set_peek','cf_ask_card','cf_ask_answer','cf_advent_open','cf_advent_days','cf_invite_at','cf_invite_answer','cf_outbox','cf_link_code','cf_link_claim','cf_me_profile','cf_ark_save','cf_ark_top') then
+                     'cf_hat_buy','cf_hat_wear','cf_my_hats','cf_say_text','cf_friend_code','cf_friend_add_code','cf_set_peek','cf_ask_card','cf_ask_answer','cf_advent_open','cf_advent_days','cf_invite_at','cf_invite_answer','cf_outbox','cf_link_code','cf_link_claim','cf_me_profile','cf_chess_invite','cf_chess_my','cf_chess_get','cf_chess_answer','cf_chess_move','cf_chess_resign') then
       execute format('grant execute on function %s to authenticated', f.sig);
     else
       execute format('revoke all on function %s from authenticated', f.sig);
