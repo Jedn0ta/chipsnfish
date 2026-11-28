@@ -74,6 +74,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.verticalScroll
 import com.onoseto.chipsnfish.L
 import com.onoseto.chipsnfish.game.Cards
@@ -338,10 +341,10 @@ private fun MenuScreen(onExit: () -> Unit) {
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FishHat(32.dp, Modifier.pointerInput(Unit) {
-                androidx.compose.foundation.gestures.awaitEachGesture {
-                    androidx.compose.foundation.gestures.awaitFirstDown(requireUnconsumed = false)
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
                     holdFish = true
-                    androidx.compose.foundation.gestures.waitForUpOrCancellation()
+                    waitForUpOrCancellation()
                     holdFish = false
                 }
             })
