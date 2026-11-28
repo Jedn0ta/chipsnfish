@@ -80,6 +80,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -770,7 +773,33 @@ private fun SeatView(
                     if (isTurn) Box(Modifier.fillMaxSize().graphicsLayer(scaleX = 1.18f, scaleY = 1.18f).clip(CircleShape).background(C.gold.copy(alpha = pulse.value * 0.55f)))
                     if (isTurn && g.online()) TurnTimer(st.turnAt, Modifier.fillMaxSize().graphicsLayer(scaleX = 1.3f, scaleY = 1.3f))
                     if (drop) Box(Modifier.fillMaxSize().graphicsLayer(scaleX = 1.2f, scaleY = 1.2f).clip(CircleShape).background(C.gold.copy(alpha = 0.7f)))
-                    Avatar(p, (50 * sc).dp, ring = if (isTurn || (k == 0 && g.online())) C.gold else null, border = (3 * sc).dp, dim = folded)
+                    val hatGone = com.onoseto.chipsnfish.online.Social.hatOff.containsKey(s.pid)
+                    Avatar(if (hatGone) p.copy(hat = "") else p, (50 * sc).dp, ring = if (isTurn || (k == 0 && g.online())) C.gold else null, border = (3 * sc).dp, dim = folded)
+                    // three swipes the same way across the hat knock it off
+                    if (!hatGone && p.hat.isNotEmpty()) {
+                        val swipes = remember(s.pid) { ArrayList<Pair<Int, Long>>() }
+                        Box(Modifier.align(Alignment.TopCenter).offset(y = (-16 * sc).dp).size((54 * sc).dp, (34 * sc).dp).pointerInput(s.pid) {
+                            awaitEachGesture {
+                                val d = awaitFirstDown(requireUnconsumed = false)
+                                var tot = Offset.Zero
+                                while (true) {
+                                    val e = awaitPointerEvent()
+                                    val ch = e.changes.firstOrNull { it.id == d.id } ?: break
+                                    if (!ch.pressed) break
+                                    val dl = ch.positionChange()
+                                    tot += dl
+                                    if (tot.getDistance() > 6.dp.toPx()) ch.consume()
+                                }
+                                if (tot.getDistance() > 16.dp.toPx()) {
+                                    val dir = if (kotlin.math.abs(tot.x) >= kotlin.math.abs(tot.y)) (if (tot.x > 0) 0 else 1) else (if (tot.y > 0) 2 else 3)
+                                    val now = System.currentTimeMillis()
+                                    if (swipes.isNotEmpty() && (swipes.last().first != dir || now - swipes.last().second > 1500)) swipes.clear()
+                                    swipes += dir to now
+                                    if (swipes.size >= 3) { swipes.clear(); com.onoseto.chipsnfish.online.Social.knockHat(s.pid, p.hat) }
+                                }
+                            }
+                        })
+                    }
                     if (g.online() && com.onoseto.chipsnfish.online.Online.players.any { it.uid == s.pid && (!it.on || it.left) }) Box(Modifier.align(Alignment.BottomStart).size((12 * sc).dp).clip(CircleShape).background(C.lose).border(1.5.dp, Color.Black, CircleShape))
                     if (isLead) Crown(Modifier.align(Alignment.TopCenter).offset(y = (-14 * sc).dp).size((24 * sc).dp, (16 * sc).dp))
                     if (g.gm() && k > 0 && playing && !s.folded && !s.out && st.reveal?.get(k) == null && g.peekCards(k) == null && st.one?.get(k) == null) {

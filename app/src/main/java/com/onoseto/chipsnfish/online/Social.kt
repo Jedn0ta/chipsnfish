@@ -95,6 +95,14 @@ object Social {
     val flies = mutableStateListOf<Fly>()
     var bank by mutableStateOf<Int?>(null)
 
+    // little secrets at the table: knocked-over drinks (puddle for 30 s) and hats swiped off
+    class Spill(val t: Long, val icon: String)
+    class HatFall(val t: Long, val hat: String)
+    val spills = mutableStateMapOf<String, Spill>()
+    val hatOff = mutableStateMapOf<String, HatFall>()
+    private val gone = HashSet<Long>()
+    private const val FX = "\u00a7"
+
     // panel state
     var open by mutableStateOf(false)
     var tab by mutableStateOf("emoji")
@@ -116,6 +124,30 @@ object Social {
 
     fun resetTable() {
         bubbles.clear(); drinks = emptyList(); flies.clear(); lastChat = -1; lastDrink = -1; open = false; target = null
+        spills.clear(); hatOff.clear(); gone.clear()
+    }
+
+    /** Knock over the drinks in front of this player: they're gone and the table is wet for 30 s. */
+    fun spill(pid: String, send: Boolean = true) {
+        val ds = drinksFor(pid)
+        if (ds.isEmpty()) return
+        ds.forEach { gone += it.id }
+        spills[pid] = Spill(System.currentTimeMillis(), drink(ds.first().kind)?.icon ?: "🍺")
+        drinks = drinks.toList()
+        if (send) fx("s", pid)
+    }
+
+    /** Swipe the hat off this player's head (for the rest of the game). */
+    fun knockHat(pid: String, hat: String, send: Boolean = true) {
+        if (hat.isEmpty() || hatOff.containsKey(pid)) return
+        hatOff[pid] = HatFall(System.currentTimeMillis(), hat)
+        if (send) fx("h", pid)
+    }
+
+    private fun fx(k: String, pid: String) {
+        if (!Game.online()) return
+        val c = Online.code ?: return
+        Game.scope.launch { runCatching { Supa.rpc("cf_say_text", buildJsonObject { put("p_code", c); put("p_text", FX + k + ":" + pid) }) } }
     }
 
     fun say(pid: String, text: String) { bubbles[pid] = Bubble(text, localId++) }
@@ -123,7 +155,7 @@ object Social {
     /** Drinks on the table for this player, newest first (only the last 15 minutes). */
     fun drinksFor(pid: String): List<TDrink> {
         val now = System.currentTimeMillis()
-        return drinks.filter { it.to == pid && !it.kind.startsWith("hat:") && now - it.t < KEEP }.sortedByDescending { it.id }
+        return drinks.filter { it.to == pid && !it.kind.startsWith("hat:") && now - it.t < KEEP && it.id !in gone }.sortedByDescending { it.id }
     }
 
     // ---------------- sending ----------------
@@ -277,6 +309,12 @@ object Social {
                 val uid = o["uid"]?.jsonPrimitive?.contentOrNull ?: continue
                 if (first || uid == me) continue
                 val raw = o["m"]?.jsonPrimitive?.contentOrNull ?: ""
+                if (raw.startsWith("t:" + FX)) {
+                    val k = raw.drop(3).substringBefore(':'); val who = raw.substringAfter(':').substringAfter(':')
+                    if (k == "s") spill(who, false)
+                    if (k == "h") knockHat(who, Game.P[who]?.hat ?: "", false)
+                    continue
+                }
                 val txt = if (raw.startsWith("t:")) clean(raw.drop(2))
                     else raw.split(",").mapNotNull { it.trim().toIntOrNull() }.filter { it in EMOJI.indices }.take(MAX).joinToString("") { EMOJI[it] }
                 if (txt.isNotEmpty()) bubbles[uid] = Bubble(txt, id)

@@ -41,6 +41,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.layout.fillMaxSize
 import com.onoseto.chipsnfish.L
 import com.onoseto.chipsnfish.game.Game
 import com.onoseto.chipsnfish.online.Social
@@ -69,7 +73,16 @@ fun SeatDrinks(pid: String, sc: Float) {
     watch()
     val ds = Social.drinksFor(pid)
     if (ds.isEmpty()) return
-    Row(horizontalArrangement = Arrangement.spacedBy((1 * sc).dp), verticalAlignment = Alignment.CenterVertically) {
+    // six quick taps knock the drink over
+    val taps = androidx.compose.runtime.remember(pid) { ArrayList<Long>() }
+    Row(Modifier.pointerInput(pid) {
+        detectTapGestures {
+            val now = System.currentTimeMillis()
+            if (taps.isNotEmpty() && now - taps.last() > 900) taps.clear()
+            taps += now
+            if (taps.size >= 6) { taps.clear(); Social.spill(pid) }
+        }
+    }, horizontalArrangement = Arrangement.spacedBy((1 * sc).dp), verticalAlignment = Alignment.CenterVertically) {
         ds.take(3).forEach { d -> T(Social.drink(d.kind)?.icon ?: "", (13 * sc).sp, lineHeight = (16 * sc).sp) }
         if (ds.size > 3) T("+${ds.size - 3}", (10 * sc).sp, C.gold, num = true, lineHeight = (16 * sc).sp)
     }
@@ -114,6 +127,57 @@ fun SocialFx(geo: Geo, w: Float, h: Float) {
                     val isText = b.text.any { it.isLetterOrDigit() }
                     if (isText) T(b.text, 14.sp, Color.Black, FontWeight.Bold, lineHeight = 17.sp, maxLines = 2, align = TextAlign.Center)
                     else T(b.text, 24.sp, Color.Black, lineHeight = 32.sp, maxLines = 1)
+                }
+            }
+        }
+    }
+    // knocked-over drinks: the glass tips over and a puddle stays on the felt for 30 s
+    st.seats.forEachIndexed { k, s ->
+        val sp = Social.spills[s.pid] ?: return@forEachIndexed
+        key("spill", s.pid, sp.t) {
+            val t = remember { Animatable(0f) }
+            LaunchedEffect(Unit) {
+                t.animateTo(1f, tween(30000, easing = LinearEasing))
+                if (Social.spills[s.pid]?.t == sp.t) Social.spills.remove(s.pid)
+            }
+            val p = geo.pt(pos[k])
+            val dx = geo.cx - p.x; val dy = geo.cy - p.y
+            val dd = kotlin.math.hypot(dx, dy).coerceAtLeast(1f)
+            val c = Offset(p.x + dx / dd * 46 * sc, p.y + dy / dd * 46 * sc)
+            val v = t.value
+            val grow = (v * 30f / 1.2f).coerceIn(0f, 1f)
+            val fade = if (v > 0.85f) (1f - v) / 0.15f else 1f
+            Box(Modifier.offset((c.x - 45 * sc).dp, (c.y - 28 * sc).dp).size((90 * sc).dp, (56 * sc).dp).zIndex(1.5f).graphicsLayer(alpha = fade)) {
+                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                    val w = size.width; val hh = size.height
+                    val col = Color(0xFFB8741A)
+                    fun blob(x: Float, y: Float, r: Float) = drawOval(col.copy(alpha = 0.55f), Offset(x - r * 1.3f, y - r * 0.8f), androidx.compose.ui.geometry.Size(r * 2.6f, r * 1.6f))
+                    blob(w * 0.5f, hh * 0.55f, hh * 0.34f * grow)
+                    blob(w * 0.28f, hh * 0.45f, hh * 0.18f * grow)
+                    blob(w * 0.72f, hh * 0.62f, hh * 0.2f * grow)
+                    blob(w * 0.62f, hh * 0.3f, hh * 0.12f * grow)
+                    drawOval(Color.White.copy(alpha = 0.22f * grow), Offset(w * 0.38f, hh * 0.42f), androidx.compose.ui.geometry.Size(w * 0.16f, hh * 0.1f))
+                }
+                // the tipped-over glass
+                T(sp.icon, (18 * sc).sp, modifier = Modifier.align(Alignment.CenterStart).graphicsLayer(rotationZ = -100f * min(1f, v * 30f / 0.6f), alpha = (1f - (v * 30f - 4f) / 2f).coerceIn(0f, 1f)))
+            }
+        }
+    }
+    // hats swiped off: they fly off and fall down
+    st.seats.forEachIndexed { k, s ->
+        val hf = Social.hatOff[s.pid] ?: return@forEachIndexed
+        key("hat", s.pid, hf.t) {
+            val t = remember { Animatable(0f) }
+            LaunchedEffect(Unit) { t.animateTo(1f, tween(1400, easing = LinearEasing)) }
+            if (t.value < 1f) {
+                val p = geo.pt(pos[k])
+                val v = t.value
+                val x = p.x + 60 * sc * v
+                val y = p.y - 30 * sc - 40 * sc * sin(v * PI).toFloat() + 90 * sc * v * v
+                val ad = Xmas.item(hf.hat)
+                Box(Modifier.offset((x - 18 * sc).dp, (y - 18 * sc).dp).size((36 * sc).dp).zIndex(20f).graphicsLayer(rotationZ = 540f * v, alpha = 1f - v * v), contentAlignment = Alignment.Center) {
+                    if (ad != null) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(ad.img), null, Modifier.fillMaxSize())
+                    else T(Social.hatIcon(hf.hat), (22 * sc).sp)
                 }
             }
         }
