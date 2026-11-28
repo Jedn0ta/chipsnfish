@@ -183,6 +183,40 @@ object Chess {
 
     fun parse(p: Pos, u: String): Int? = legal(p).firstOrNull { uci(it) == u }
 
+    /** Standard notation (Nf3, exd5, O-O, e8=Q+, Qh7#); `letters` = K Q R B N in the reader's language. */
+    fun san(p: Pos, m: Int, letters: String = "KQRBN"): String {
+        val f = from(m); val t = to(m); val pc = abs(p.b[f])
+        val L = { x: Int -> when (x) { K -> letters[0]; Q -> letters[1]; R -> letters[2]; B -> letters[3]; N -> letters[4]; else -> ' ' } }
+        val sb = StringBuilder()
+        if (flag(m) == F_CASTLE) sb.append(if (file(t) == 6) "O-O" else "O-O-O")
+        else {
+            val cap = p.b[t] != 0 || flag(m) == F_EP
+            if (pc == P) {
+                if (cap) sb.append('a' + file(f)).append('x')
+                sb.append(name(t))
+                if (promo(m) != 0) sb.append('=').append(L(promo(m)))
+            } else {
+                sb.append(L(pc))
+                val others = legal(p).filter { it != m && to(it) == t && abs(p.b[from(it)]) == pc }
+                if (others.isNotEmpty()) {
+                    when {
+                        others.none { file(from(it)) == file(f) } -> sb.append('a' + file(f))
+                        others.none { rank(from(it)) == rank(f) } -> sb.append('1' + rank(f))
+                        else -> sb.append(name(f))
+                    }
+                }
+                if (cap) sb.append('x')
+                sb.append(name(t))
+            }
+        }
+        val n = make(p, m)
+        if (inCheck(n)) sb.append(if (legal(n).isEmpty()) "#" else "+")
+        return sb.toString()
+    }
+
+    /** material balance in pawns, white's view */
+    fun material(p: Pos): Int = p.b.sumOf { if (it == 0 || abs(it) == K) 0 else (if (it > 0) 1 else -1) * intArrayOf(0, 1, 3, 3, 5, 9, 0)[abs(it)] }
+
     // ---- game state ----
     enum class End { NONE, MATE, STALEMATE, FIFTY, MATERIAL, REPEAT }
 

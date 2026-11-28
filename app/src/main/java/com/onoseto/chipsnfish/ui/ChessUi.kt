@@ -104,7 +104,6 @@ private val LEVELS = listOf(
     L("Začátečník", "Beginner", "Anfänger"), L("Hobby", "Casual", "Hobby"), L("Klubový", "Club", "Verein"),
     L("Pokročilý", "Advanced", "Fortgeschritten"), L("Mistr", "Master", "Meister"),
 )
-private val GLYPH = mapOf(Chess.K to "♚", Chess.Q to "♛", Chess.R to "♜", Chess.B to "♝", Chess.N to "♞", Chess.P to "♟︎")
 
 /** One game in progress (either mode). */
 private class ChessGame(val online: Long?, val me: Int, val level: Int, val opp: String) {
@@ -114,7 +113,12 @@ private class ChessGame(val online: Long?, val me: Int, val level: Int, val opp:
     var over: String? = null
     var thinking by mutableStateOf(false)
 
+    val sans = mutableListOf<String>()
+    var hint by mutableStateOf<Int?>(null)
+
     fun play(m: Int) {
+        sans += Chess.san(pos, m, L("KDVSJ", "KQRBN", "KDTLS"))
+        hint = null
         pos = Chess.make(pos, m); moves += m; keys += pos.key()
         over = when (Chess.end(pos, keys)) {
             Chess.End.MATE -> if (pos.side == me) "lost" else "won"
@@ -125,7 +129,7 @@ private class ChessGame(val online: Long?, val me: Int, val level: Int, val opp:
 
     fun undo(n: Int) {
         val keep = moves.dropLast(n)
-        pos = Chess.start(); moves.clear(); keys.clear(); keys += pos.key(); over = null
+        pos = Chess.start(); moves.clear(); sans.clear(); keys.clear(); keys += pos.key(); over = null
         keep.forEach { play(it) }
     }
 
@@ -133,7 +137,7 @@ private class ChessGame(val online: Long?, val me: Int, val level: Int, val opp:
     fun sync(list: List<String>) {
         if (list.size == moves.size) return
         val keep = moves.size.coerceAtMost(list.size)
-        if (moves.map { Chess.uci(it) }.take(keep) != list.take(keep)) { pos = Chess.start(); moves.clear(); keys.clear(); keys += pos.key(); over = null }
+        if (moves.map { Chess.uci(it) }.take(keep) != list.take(keep)) { pos = Chess.start(); moves.clear(); sans.clear(); keys.clear(); keys += pos.key(); over = null }
         for (u in list.drop(moves.size)) { val m = Chess.parse(pos, u) ?: break; play(m) }
     }
 
@@ -333,46 +337,62 @@ private fun Setup(
 private fun Board(g: ChessGame, tick: Int, onMove: (Int) -> Unit, onUndo: () -> Unit, onResign: () -> Unit, onNew: () -> Unit) {
     var sel by remember(g) { mutableIntStateOf(-1) }
     var promoFor by remember(g) { mutableStateOf<List<Int>?>(null) }
-    val tm = rememberTextMeasurer()
+    var three by remember { mutableStateOf(Game.getS("chess-3d") != "0") }
     val myTurn = g.over == null && g.pos.side == g.me && !g.thinking
-    val legal = remember(tick, g) { if (myTurn) Chess.legal(g.pos) else emptyList() }
+    val legal = remember(tick, g, g.moves.size) { if (myTurn) Chess.legal(g.pos) else emptyList() }
     val last = g.moves.lastOrNull()
     val flip = g.me == -1
-    Row(Modifier.fillMaxSize().padding(vertical = 8.dp, horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        // left: who plays, what happened
-        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            T("♞ " + L("ŠACHY", "CHESS", "SCHACH"), 20.sp, Color(0xFFF2DDB0), FontWeight.ExtraBold, letter = 2.sp)
-            T((if (g.me == 1) "♚ " else "♔ ") + g.opp, 13.sp, Color.White, FontWeight.Bold)
-            T((if (g.me == 1) "♔ " else "♚ ") + L("Ty", "You", "Du"), 13.sp, Color.White, FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
+    // slide the last move
+    val slide = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(g, g.moves.size) {
+        if (g.moves.isEmpty()) return@LaunchedEffect
+        slide.snapTo(0f)
+        slide.animateTo(1f, androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+
+    Row(Modifier.fillMaxSize().padding(vertical = 6.dp, horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // left: the two players, status, buttons
+        Column(Modifier.width(186.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            T("♞ " + L("ŠACHY", "CHESS", "SCHACH"), 18.sp, Color(0xFFF2DDB0), FontWeight.ExtraBold, letter = 2.sp)
+            val mat = Chess.material(g.pos) * g.me
+            PlayerTag(g.opp, -g.me, !myTurn && g.over == null, if (mat < 0) "+${-mat}" else null, g.pos, Chess.start())
+            PlayerTag(L("Ty", "You", "Du"), g.me, myTurn, if (mat > 0) "+$mat" else null, g.pos, Chess.start())
             val st = when {
                 g.over != null -> g.endText()
                 g.thinking -> L("Počítač přemýšlí…", "The computer is thinking…", "Der Computer denkt…")
                 myTurn -> if (Chess.inCheck(g.pos)) L("Šach! Jsi na tahu.", "Check! Your move.", "Schach! Du bist dran.") else L("Jsi na tahu.", "Your move.", "Du bist dran.")
                 else -> if (Chess.inCheck(g.pos)) L("Šach! Hraje ${g.opp}…", "Check! ${g.opp} to move…", "Schach! ${g.opp} zieht…") else L("Hraje ${g.opp}…", "${g.opp} to move…", "${g.opp} zieht…")
             }
-            T(st, 14.sp, if (g.over == "won" || g.over == "resign-opp") Color(0xFFFFE03A) else Color(0xFFF2DDB0), FontWeight.ExtraBold, maxLines = 3)
-            // captured pieces
-            val start = Chess.start().b
-            for (side in intArrayOf(-g.me, g.me)) {
-                val lost = (1..5).flatMap { t -> List((start.count { it == side * t } - g.pos.b.count { it == side * t }).coerceAtLeast(0)) { t } }
-                if (lost.isNotEmpty()) T(lost.joinToString("") { (if (side > 0) "♙♘♗♖♕" else "♟♞♝♜♛")[it - 1].toString() }, 16.sp, Color(0xFFD8C8A8))
-            }
+            T(st, 13.sp, if (g.over == "won" || g.over == "resign-opp") Color(0xFFFFE03A) else Color(0xFFF2DDB0), FontWeight.ExtraBold, maxLines = 3)
             Spacer(Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Pill("3D", three) { three = true; Game.setS("chess-3d", null) }
+                Pill("2D", !three) { three = false; Game.setS("chess-3d", "0") }
+            }
             if (g.over == null) {
-                if (g.online == null && g.moves.isNotEmpty() && !g.thinking) Btn("↶ " + L("Zpět", "Undo", "Zurück"), BK.GHOST, Modifier.width(150.dp), height = 34.dp) { sel = -1; onUndo() }
-                Btn("🏳 " + L("Vzdát", "Resign", "Aufgeben"), BK.GHOST, Modifier.width(150.dp), height = 34.dp) {
+                if (g.online == null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Btn("↶", BK.GHOST, Modifier.width(56.dp), height = 34.dp) { if (g.moves.isNotEmpty() && !g.thinking) { sel = -1; onUndo() } }
+                    Btn("💡 " + L("Rada", "Hint", "Tipp"), BK.GHOST, Modifier.width(110.dp), height = 34.dp) {
+                        if (myTurn) scope.launch { g.hint = withContext(Dispatchers.Default) { Chess.best(g.pos.copy(), 4) } }
+                    }
+                }
+                Btn("🏳 " + L("Vzdát", "Resign", "Aufgeben"), BK.GHOST, Modifier.width(172.dp), height = 34.dp) {
                     Ui.confirm(L("Vzdát partii?", "Resign the game?", "Partie aufgeben?"), "", L("Vzdát", "Resign", "Aufgeben")) { onResign() }
                 }
-            } else Btn(L("Nová partie", "New game", "Neue Partie"), BK.GOLD, Modifier.width(150.dp), height = 38.dp) { onNew() }
+            } else Btn(L("Nová partie", "New game", "Neue Partie"), BK.GOLD, Modifier.width(172.dp), height = 38.dp) { onNew() }
         }
         // the board
-        Box(Modifier.fillMaxHeight().width(340.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(340.dp).border(3.dp, Color(0xFF5A3A1E)).pointerInput(g, myTurn, tick) {
+        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+            val hint = g.hint
+            Canvas(Modifier.fillMaxSize().pointerInput(g, myTurn, tick, three) {
                 detectTapGestures { o ->
                     if (!myTurn || promoFor != null) return@detectTapGestures
-                    val cs = size.width / 8f
-                    var c = (o.x / cs).toInt().coerceIn(0, 7); var r = 7 - (o.y / cs).toInt().coerceIn(0, 7)
+                    val bxbt: Pair<Float, Float>? = if (three) proj3d(size.width.toFloat(), size.height.toFloat()).back(o)
+                        else { val cs = min2d(size.width.toFloat(), size.height.toFloat()); val ox = (size.width - cs * 8) / 2; val oy = (size.height - cs * 8) / 2
+                            val bx = (o.x - ox) / cs; val bt = 8f - (o.y - oy) / cs; if (bx in 0f..8f && bt in 0f..8f) bx to bt else null }
+                    val (bx, bt) = bxbt ?: run { sel = -1; return@detectTapGestures }
+                    var c = bx.toInt().coerceIn(0, 7); var r = bt.toInt().coerceIn(0, 7)
                     if (flip) { c = 7 - c; r = 7 - r }
                     val s = Chess.sq(c, r)
                     val pc = g.pos.b[s]
@@ -384,58 +404,124 @@ private fun Board(g: ChessGame, tick: Int, onMove: (Int) -> Unit, onUndo: () -> 
                     sel = if (pc != 0 && (pc > 0) == (g.me > 0) && legal.any { Chess.from(it) == s }) s else -1
                 }
             }) {
-                val cs = size.width / 8f
-                fun xy(s: Int): Offset { var c = Chess.file(s); var r = Chess.rank(s); if (flip) { c = 7 - c; r = 7 - r }; return Offset(c * cs, (7 - r) * cs) }
-                for (s in 0..63) {
-                    val light = (Chess.file(s) + Chess.rank(s)) % 2 == 1
-                    drawRect(if (light) Color(0xFFF0D9B5) else Color(0xFFB58863), xy(s), Size(cs, cs))
+                @Suppress("UNUSED_EXPRESSION") tick
+                // board square → view coords (bx, bt)
+                fun view(sq: Int): Pair<Float, Float> { var c = Chess.file(sq); var r = Chess.rank(sq); if (flip) { c = 7 - c; r = 7 - r }; return c.toFloat() to r.toFloat() }
+                val pr = proj3d(size.width, size.height)
+                val cs2 = min2d(size.width, size.height); val ox = (size.width - cs2 * 8) / 2; val oy = (size.height - cs2 * 8) / 2
+                fun quad(bx: Float, bt: Float, w: Float = 1f, h: Float = 1f): androidx.compose.ui.graphics.Path =
+                    if (three) pr.quad(bx, bt, w, h) else androidx.compose.ui.graphics.Path().apply { addRect(androidx.compose.ui.geometry.Rect(ox + bx * cs2, oy + (8 - bt - h) * cs2, ox + (bx + w) * cs2, oy + (8 - bt) * cs2)) }
+                fun at(bx: Float, bt: Float): Offset = if (three) pr.pt(bx, bt) else Offset(ox + bx * cs2, oy + (8 - bt) * cs2)
+                fun sc(bt: Float): Float = if (three) pr.scale(bt) else cs2
+
+                // the wooden frame (and its front edge in 3D)
+                if (three) {
+                    val fr = .45f
+                    val frame = pr.quad(-fr, -fr, 8 + 2 * fr, 8 + 2 * fr)
+                    val a = pr.pt(-fr, -fr); val b = pr.pt(8 + fr, -fr)
+                    val edge = androidx.compose.ui.graphics.Path().apply { moveTo(a.x, a.y); lineTo(b.x, b.y); lineTo(b.x, b.y + pr.cell * .32f); lineTo(a.x, a.y + pr.cell * .32f); close() }
+                    drawPath(edge, Brush.verticalGradient(listOf(Color(0xFF4A2C14), Color(0xFF1E1008)), a.y, a.y + pr.cell * .32f))
+                    drawPath(frame, Brush.verticalGradient(listOf(Color(0xFF3B2412), Color(0xFF6A4322)), pr.pt(0f, 8 + fr).y, a.y))
+                } else drawRect(Color(0xFF5A3A1E), Offset(ox - cs2 * .3f, oy - cs2 * .3f), Size(cs2 * 8.6f, cs2 * 8.6f))
+                // squares with a bit of wood grain
+                for (r in 0..7) for (c in 0..7) {
+                    val light = (c + r) % 2 == 1
+                    val q = quad(c.toFloat(), r.toFloat())
+                    val p0 = at(c.toFloat(), r.toFloat()); val p1 = at(c + 1f, r + 1f)
+                    drawPath(q, Brush.linearGradient(
+                        if (light) listOf(Color(0xFFF3DFBC), Color(0xFFE6CC9E), Color(0xFFF0D9B2)) else listOf(Color(0xFFB07A4E), Color(0xFF9C6640), Color(0xFFAE7849)),
+                        p0, p1))
                 }
-                if (last != null) for (s in intArrayOf(Chess.from(last), Chess.to(last))) drawRect(Color(0x66CDD26A), xy(s), Size(cs, cs))
-                if (sel >= 0) drawRect(Color(0x8879B4F0), xy(sel), Size(cs, cs))
-                if (Chess.inCheck(g.pos)) { val k = Chess.kingSq(g.pos, g.pos.side); if (k >= 0) drawCircle(Brush.radialGradient(listOf(Color(0xCCFF2020), Color.Transparent), xy(k) + Offset(cs / 2, cs / 2), cs * 0.6f), cs * 0.6f, xy(k) + Offset(cs / 2, cs / 2)) }
-                // coordinates
-                for (i in 0..7) {
-                    val fl = if (flip) 7 - i else i
-                    val tx = tm.measure(('a' + fl).toString(), TextStyle(fontSize = 8.sp, color = Color(0xAA5A3A1E), fontWeight = FontWeight.Bold))
-                    drawText(tx, topLeft = Offset(i * cs + cs - tx.size.width - 2f, size.height - tx.size.height))
-                    val rk = if (flip) i + 1 else 8 - i
-                    val ty = tm.measure(rk.toString(), TextStyle(fontSize = 8.sp, color = Color(0xAA5A3A1E), fontWeight = FontWeight.Bold))
-                    drawText(ty, topLeft = Offset(2f, i * cs + 1f))
+                fun mark(sq: Int, col: Color) { val (bx, bt) = view(sq); drawPath(quad(bx, bt), col) }
+                if (last != null) { mark(Chess.from(last), Color(0x66D8E05A)); mark(Chess.to(last), Color(0x77D8E05A)) }
+                if (hint != null) { mark(Chess.from(hint), Color(0x6655B4FF)); mark(Chess.to(hint), Color(0x8855B4FF)) }
+                if (sel >= 0) mark(sel, Color(0x8859A6F0))
+                if (Chess.inCheck(g.pos)) {
+                    val k = Chess.kingSq(g.pos, g.pos.side)
+                    if (k >= 0) { val (bx, bt) = view(k); val c = at(bx + .5f, bt + .5f); drawCircle(Brush.radialGradient(listOf(Color(0xDDFF2020), Color.Transparent), c, sc(bt) * .7f), sc(bt) * .7f, c) }
                 }
-                // pieces: the same filled shapes, white ones light with a dark outline
-                for (s in 0..63) {
-                    val pc = g.pos.b[s]; if (pc == 0) continue
-                    val gl = GLYPH[abs(pc)] ?: continue
-                    val fs = (cs * 0.78f / density).sp
-                    val fill = tm.measure(gl, TextStyle(fontSize = fs, color = if (pc > 0) Color(0xFFFFFBF0) else Color(0xFF1A1410)))
-                    val line = tm.measure(gl, TextStyle(fontSize = fs, color = if (pc > 0) Color(0xFF1A1410) else Color(0xFFE8DCC8), drawStyle = Stroke(width = cs * 0.035f)))
-                    val o = xy(s) + Offset((cs - fill.size.width) / 2, (cs - fill.size.height) / 2)
-                    drawText(fill, topLeft = o); drawText(line, topLeft = o)
-                }
-                // where the selected piece can go
+                // legal targets of the selected piece
                 if (sel >= 0) legal.filter { Chess.from(it) == sel }.map { Chess.to(it) }.distinct().forEach { t ->
-                    val c = xy(t) + Offset(cs / 2, cs / 2)
-                    if (g.pos.b[t] != 0) drawCircle(Color(0x66203020), cs * 0.46f, c, style = Stroke(cs * 0.08f)) else drawCircle(Color(0x55203020), cs * 0.15f, c)
+                    val (bx, bt) = view(t); val c = at(bx + .5f, bt + .5f); val k = sc(bt + .5f)
+                    if (g.pos.b[t] != 0) drawPath(quad(bx + .06f, bt + .06f, .88f, .88f), Color(0x7020A040), style = Stroke(k * .08f))
+                    else drawOval(Color(0x70205030), Offset(c.x - k * .15f, c.y - k * .15f * (if (three) .8f else 1f)), Size(k * .3f, k * .3f * (if (three) .8f else 1f)))
+                }
+                // coordinates along the near and left edge
+                // pieces, far ones first; the piece that just moved slides
+                val moving = last?.let { Chess.to(it) }
+                val items = (0..63).filter { g.pos.b[it] != 0 }.map { sq ->
+                    var (bx, bt) = view(sq)
+                    if (sq == moving && slide.value < 1f && last != null) {
+                        val (fx, ft) = view(Chess.from(last)); val t = slide.value
+                        bx = fx + (bx - fx) * t; bt = ft + (bt - ft) * t
+                    }
+                    Triple(sq, bx, bt)
+                }.sortedByDescending { it.third }
+                for ((sq, bx, bt) in items) {
+                    val pc = g.pos.b[sq]
+                    val base = at(bx + .5f, bt + .5f)
+                    val k = sc(bt + .5f)
+                    with(ChessArt) {
+                        if (three) piece(kotlin.math.abs(pc), pc > 0, base.x, base.y + k * .18f, k * 1.02f)
+                        else piece(kotlin.math.abs(pc), pc > 0, base.x, base.y + k * .40f, k * .80f, shadow = false)
+                    }
                 }
             }
             promoFor?.let { ms ->
                 Row(Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xF0241A12)).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (t in intArrayOf(Chess.Q, Chess.R, Chess.B, Chess.N)) {
                         val m = ms.firstOrNull { Chess.promo(it) == t } ?: continue
-                        Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFF0D9B5)).pointerInput(m) { detectTapGestures { promoFor = null; sel = -1; onMove(m) } },
-                            contentAlignment = Alignment.Center) { T(GLYPH[t] ?: "?", 34.sp, if (g.me > 0) Color(0xFF6B5A40) else Color(0xFF1A1410)) }
+                        Canvas(Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFF0D9B5)).pointerInput(m) { detectTapGestures { promoFor = null; sel = -1; onMove(m) } }) {
+                            with(ChessArt) { piece(t, g.me > 0, size.width / 2, size.height * .9f, size.width * .72f, shadow = false) }
+                        }
                     }
                 }
             }
         }
-        // right: the moves
-        Column(Modifier.weight(1f).fillMaxHeight().padding(top = 40.dp)) {
+        // right: the moves in notation
+        Column(Modifier.width(150.dp).fillMaxHeight().padding(top = 40.dp)) {
             T(L("TAHY", "MOVES", "ZÜGE"), 10.sp, GlassMuted, FontWeight.ExtraBold, letter = 2.sp)
-            Column(Modifier.verticalScroll(rememberScrollState(Int.MAX_VALUE))) {
-                g.moves.chunked(2).forEachIndexed { i, pair ->
-                    T("${i + 1}. " + pair.joinToString("   ") { m -> Chess.name(Chess.from(m)) + "-" + Chess.name(Chess.to(m)) + (if (Chess.promo(m) != 0) "=" + "?NBRQ"[Chess.promo(m) - 1] else "") }, 12.sp, Color(0xFFD8C8A8), num = true)
+            val sv = rememberScrollState()
+            LaunchedEffect(g.sans.size) { sv.animateScrollTo(sv.maxValue) }
+            Column(Modifier.verticalScroll(sv), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                g.sans.chunked(2).forEachIndexed { i, pair ->
+                    Row {
+                        T("${i + 1}.", 12.sp, GlassMuted, num = true, modifier = Modifier.width(28.dp))
+                        T(pair[0], 12.sp, Color(0xFFF2E6CF), FontWeight.Bold, modifier = Modifier.width(58.dp))
+                        if (pair.size > 1) T(pair[1], 12.sp, Color(0xFFF2E6CF), FontWeight.Bold)
+                    }
                 }
             }
+        }
+    }
+}
+
+private fun proj3d(w: Float, h: Float): ChessArt.Proj {
+    // fit the tilted board (plus room for the tallest pieces at the back) into the box
+    val c = .055f; val k = .95f
+    val cellByW = w / 8.9f
+    val cellByH = h / ((8f * k) / (1 + 8 * c) + .45f + .55f + 1.25f / (1 + 8 * c))
+    val cell = minOf(cellByW, cellByH)
+    val yNear = h - cell * .55f
+    return ChessArt.Proj(w / 2, yNear, cell, k, c)
+}
+
+private fun min2d(w: Float, h: Float) = minOf(w, h) / 8.6f
+
+@Composable
+private fun PlayerTag(name: String, side: Int, active: Boolean, plus: String?, pos: Chess.Pos, start: Chess.Pos) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (active) Color(0x33F2DDB0) else Color(0x14FFFFFF))
+        .border(1.dp, if (active) Color(0xFFF2DDB0) else Color.Transparent, RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 5.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Canvas(Modifier.size(16.dp)) { drawCircle(if (side > 0) Color(0xFFF7EEDC) else Color(0xFF1A1410)); drawCircle(Color(0xFF8E7A5A), style = Stroke(2f)) }
+            T(name, 13.sp, Color.White, FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+            if (plus != null) T(plus, 12.sp, Color(0xFFA8E07A), FontWeight.ExtraBold)
+        }
+        // pieces this player has taken
+        val taken = (1..5).flatMap { t -> List((start.b.count { it == -side * t } - pos.b.count { it == -side * t }).coerceAtLeast(0)) { t } }
+        if (taken.isNotEmpty()) Canvas(Modifier.fillMaxWidth().height(18.dp)) {
+            val s = size.height * .95f
+            taken.forEachIndexed { i, t -> with(ChessArt) { piece(t, side < 0, s * .45f + i * s * .5f, size.height, s, shadow = false) } }
         }
     }
 }
