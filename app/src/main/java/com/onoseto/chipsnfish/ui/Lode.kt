@@ -232,10 +232,8 @@ private fun Grid(b: Board, showShips: Boolean, build: Boolean, onMove: () -> Uni
                         drag = null; moveCb(); frame++
                     }
                 } else {
-                    val up = run {
-                        while (true) { val e = awaitPointerEvent(); val ch = e.changes.firstOrNull() ?: break; if (!ch.pressed) return@run true }
-                        false
-                    }
+                    var up = false
+                    while (true) { val e = awaitPointerEvent(); val ch = e.changes.firstOrNull() ?: break; if (!ch.pressed) { up = true; break } }
                     if (up) shot?.invoke(c0)
                 }
             }
