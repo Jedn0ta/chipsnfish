@@ -105,7 +105,7 @@ object ChessArt {
         val sc = s * .92f
         val lw = .024f
         // everything below in piece units: one square ≈ 1, base at (0, 0), up is negative
-        withTransform({ translate(x, y); scale(sc, sc, Offset.Zero) }) {
+        withTransform({ translate(x, y); scale(sc * .9f, sc * 1.1f, Offset.Zero) }) {
             val sheen = Brush.horizontalGradient(*stops, startX = -.48f, endX = .48f)
             drawPath(path, sheen)
             drawPath(path, outline, style = Stroke(width = lw, join = StrokeJoin.Round))
