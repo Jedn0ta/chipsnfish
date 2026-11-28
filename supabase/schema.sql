@@ -1627,6 +1627,26 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
+-- hidden brick game: best score per player, top 6 among friends
+-- ---------------------------------------------------------------------
+alter table cf_profiles add column if not exists ark int not null default 0;
+
+create or replace function cf_ark_save(p_score int) returns void language plpgsql security definer set search_path = public as $$
+begin
+  insert into cf_profiles(uid) values (cf_me()) on conflict do nothing;
+  update cf_profiles set ark = greatest(ark, least(coalesce(p_score, 0), 9999999)) where uid = cf_me();
+end $$;
+
+create or replace function cf_ark_top() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := cf_me();
+begin
+  return (select coalesce(jsonb_agg(jsonb_build_object('name', x.name, 'score', x.ark, 'me', x.uid = u) order by x.ark desc), '[]')
+    from (select p.uid, p.name, p.ark from cf_profiles p
+           where p.ark > 0 and coalesce(btrim(p.name), '') <> '' and (p.uid = u or cf_visible(p.uid))
+           order by p.ark desc limit 6) x);
+end $$;
+
+-- ---------------------------------------------------------------------
 -- permissions: only signed-in users may call the app's functions
 -- ---------------------------------------------------------------------
 do $$
@@ -1640,7 +1660,7 @@ begin
                      'cf_group_rename','cf_groups','cf_my_tables','cf_ping',
                      'cf_friend_add','cf_friend_remove','cf_friends','cf_invite','cf_inbox','cf_inbox_dismiss',
                      'cf_wallet','cf_say','cf_drink','cf_earn','cf_fame','cf_cup_propose','cf_cup_vote','cf_delete_me',
-                     'cf_hat_buy','cf_hat_wear','cf_my_hats','cf_say_text','cf_friend_code','cf_friend_add_code','cf_set_peek','cf_ask_card','cf_ask_answer','cf_advent_open','cf_advent_days','cf_invite_at','cf_invite_answer','cf_outbox','cf_link_code','cf_link_claim','cf_me_profile') then
+                     'cf_hat_buy','cf_hat_wear','cf_my_hats','cf_say_text','cf_friend_code','cf_friend_add_code','cf_set_peek','cf_ask_card','cf_ask_answer','cf_advent_open','cf_advent_days','cf_invite_at','cf_invite_answer','cf_outbox','cf_link_code','cf_link_claim','cf_me_profile','cf_ark_save','cf_ark_top') then
       execute format('grant execute on function %s to authenticated', f.sig);
     else
       execute format('revoke all on function %s from authenticated', f.sig);

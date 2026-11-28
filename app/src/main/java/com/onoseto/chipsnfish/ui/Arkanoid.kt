@@ -13,6 +13,18 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.layout.onSizeChanged
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -273,13 +285,59 @@ private class ArkState {
     }
 }
 
+private class ArkTop(val name: String, val score: Int, val me: Boolean)
+
+private val Mono = androidx.compose.ui.text.font.FontFamily.Monospace
+
+@Composable
+private fun ArcadeText(text: String, size: androidx.compose.ui.unit.TextUnit, color: Color, modifier: Modifier = Modifier) {
+    androidx.compose.material3.Text(text, modifier, color = color, fontSize = size, fontFamily = Mono, fontWeight = FontWeight.Black, maxLines = 1, letterSpacing = 1.sp)
+}
+
+/** Our own title, drawn in candy-chrome block letters. */
+@Composable
+private fun ArkLogo() {
+    androidx.compose.material3.Text(
+        "FISHANOID", fontSize = 25.sp, fontWeight = FontWeight.Black, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic, letterSpacing = 1.sp, maxLines = 1,
+        style = TextStyle(
+            brush = Brush.verticalGradient(listOf(Color(0xFFFFFFFF), Color(0xFF9FE8FF), Color(0xFF2F6BFF), Color(0xFFFF5FD2))),
+            shadow = androidx.compose.ui.graphics.Shadow(Color(0xFF000000), Offset(3f, 3f), 0f),
+        ),
+    )
+}
+
 @Composable
 fun Arkanoid() {
     val g = remember { ArkState().also { it.load(0) } }
     var frame by remember { mutableIntStateOf(0) }
     var best by remember { mutableIntStateOf(Game.getS("ark-best")?.toIntOrNull() ?: 0) }
     var restart by remember { mutableIntStateOf(0) }
+    var top by remember { mutableStateOf<List<ArkTop>>(emptyList()) }
+    var fieldW by remember { mutableStateOf(1f) }
     val tm = rememberTextMeasurer()
+
+    fun loadTop() {
+        if (!com.onoseto.chipsnfish.online.SupaCfg.configured) return
+        Game.scope.launch {
+            runCatching {
+                val a = com.onoseto.chipsnfish.online.Supa.rpc("cf_ark_top") as kotlinx.serialization.json.JsonArray
+                top = a.map { e ->
+                    val o = e.jsonObject
+                    ArkTop(o["name"]?.jsonPrimitive?.contentOrNull ?: "?", o["score"]?.jsonPrimitive?.intOrNull ?: 0, o["me"]?.jsonPrimitive?.booleanOrNull ?: false)
+                }
+            }
+        }
+    }
+    fun save(score: Int) {
+        if (score <= 0) return
+        Game.setS("ark-best", max(best, score).toString())
+        if (!com.onoseto.chipsnfish.online.SupaCfg.configured) return
+        Game.scope.launch {
+            runCatching { com.onoseto.chipsnfish.online.Supa.rpc("cf_ark_save", kotlinx.serialization.json.buildJsonObject { put("p_score", kotlinx.serialization.json.JsonPrimitive(score)) }) }
+            loadTop()
+        }
+    }
+    LaunchedEffect(Unit) { loadTop() }
     LaunchedEffect(restart) {
         var last = 0L
         while (true) {
@@ -287,141 +345,177 @@ fun Arkanoid() {
                 val dt = if (last == 0L) 0f else min(0.033f, (now - last) / 1e9f)
                 last = now
                 g.step(dt)
-                if (g.score > best) { best = g.score }
+                if (g.score > best) best = g.score
                 frame++
             }
-            if (g.over) { Game.setS("ark-best", best.toString()); break }
+            if (g.over) { save(g.score); break }
         }
     }
-    Box(Modifier.fillMaxSize().zIndex(80f).background(Color(0xFF02040C))) {
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center) {
-            // left panel
-            Column(Modifier.width(150.dp).fillMaxHeight().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                @Suppress("UNUSED_EXPRESSION") frame
-                T("ARKANOID", 20.sp, Color(0xFFFF5FD2), FontWeight.ExtraBold, letter = 2.sp)
-                T(L("SKÓRE", "SCORE", "PUNKTE"), 10.sp, Color(0xFF7FA6D8), FontWeight.Bold, letter = 2.sp)
-                T(g.score.toString(), 22.sp, Color.White, num = true)
-                T(L("REKORD", "HIGH", "REKORD"), 10.sp, Color(0xFF7FA6D8), FontWeight.Bold, letter = 2.sp)
-                T(best.toString(), 16.sp, Color(0xFFFFE03A), num = true)
-                T(L("KOLO", "ROUND", "RUNDE") + " ${g.level + 1}", 12.sp, Color.White, FontWeight.Bold)
-                T("♥ ".repeat(g.lives.coerceAtMost(8)).trim(), 16.sp, Color(0xFFFF3B3B))
+    // the paddle follows the finger anywhere on the screen (also the black side), relative to where you touched
+    Box(
+        Modifier.fillMaxSize().zIndex(80f).background(Color.Black).pointerInput(Unit) {
+            awaitEachGesture {
+                val d = awaitFirstDown()
+                val startPx = g.px; val startX = d.position.x
+                while (true) {
+                    val e = awaitPointerEvent()
+                    val ch = e.changes.firstOrNull { it.id == d.id } ?: break
+                    if (!ch.pressed) break
+                    val u = fieldW / FW
+                    g.px = (startPx + (ch.position.x - startX) / u * 1.1f).coerceIn(g.pw / 2, FW - g.pw / 2)
+                    ch.consume()
+                }
             }
-            // the playfield, as large as fits, 13:17
-            Box(Modifier.fillMaxHeight().padding(vertical = 6.dp).width(260.dp).clip(RoundedCornerShape(4.dp))) {
-                Canvas(
-                    Modifier.fillMaxSize().pointerInput(Unit) {
-                        awaitEachGesture {
-                            val d = awaitFirstDown()
-                            val u = size.width / FW
-                            var moved = 0f
-                            val startPx = g.px; val startX = d.position.x
-                            while (true) {
-                                val e = awaitPointerEvent()
-                                val ch = e.changes.firstOrNull() ?: break
-                                if (!ch.pressed) break
-                                moved += abs(ch.positionChange().x)
-                                // the paddle follows the finger (relative, so the finger doesn't hide it)
-                                g.px = (startPx + (ch.position.x - startX) / u).coerceIn(g.pw / 2, FW - g.pw / 2)
-                                ch.consume()
-                            }
-                            if (moved < 12f) { g.launch(); g.fire() }
-                            else if (g.balls.any { it.stuck } && g.power != 'C') g.launch()
-                        }
-                    },
-                ) {
+        },
+    ) {
+        @Suppress("UNUSED_EXPRESSION") frame
+        Row(Modifier.fillMaxSize()) {
+            // left: just black, a place for the thumb
+            Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
+                ArcadeText("◀  ▶", 14.sp, Color(0x33FFFFFF), Modifier.padding(bottom = 18.dp))
+            }
+            // the playfield, 13:17
+            Box(Modifier.fillMaxHeight().padding(vertical = 4.dp).width(266.dp)) {
+                Canvas(Modifier.fillMaxSize().onSizeChanged { fieldW = it.width.toFloat() }) {
                     @Suppress("UNUSED_EXPRESSION") frame
                     val u = size.width / FW
                     val oy = (size.height - FH * u) / 2f
                     fun X(x: Float) = x * u
                     fun Y(y: Float) = oy + y * u
-                    // background: dark blue with a hex-ish pattern
-                    drawRect(Brush.verticalGradient(listOf(Color(0xFF0B1A44), Color(0xFF060B22))), Offset(0f, oy), Size(size.width, FH * u))
-                    var yy = 0f
-                    while (yy < FH) {
-                        var xx = if (((yy / 0.8f).toInt() % 2) == 0) 0f else 0.5f
-                        while (xx < FW) { drawCircle(Color(0x16FFFFFF), u * 0.32f, Offset(X(xx), Y(yy)), style = Stroke(1f)); xx += 1f }
-                        yy += 0.8f
+                    // background: dark blue tiles
+                    drawRect(Color(0xFF0A1A5C), Offset(0f, oy), Size(size.width, FH * u))
+                    var ty = 0f; var row = 0
+                    while (ty < FH) {
+                        var tx = if (row % 2 == 0) 0f else -0.5f
+                        while (tx < FW) {
+                            val tl = Offset(X(tx) + 1f, Y(ty) + 1f); val sz = Size(u - 2f, u * 0.5f - 2f)
+                            drawRect(Color(0xFF12267A), tl, sz)
+                            drawRect(Color(0xFF1C3796), tl, Size(sz.width, 1.5f))
+                            tx += 1f
+                        }
+                        ty += 0.5f; row++
                     }
-                    // metal frame
-                    drawRect(Color(0xFF8C97A8), Offset(0f, oy), Size(size.width, FH * u), style = Stroke(u * 0.12f))
-                    // bricks
+                    // the ball's world has a metal pipe frame (top and sides)
+                    val fr = u * 0.42f
+                    fun pipe(tl: Offset, sz: Size, vert: Boolean) {
+                        val br = if (vert) Brush.horizontalGradient(listOf(Color(0xFF5E6675), Color(0xFFE6EBF2), Color(0xFF7C8494), Color(0xFF3B414C)), tl.x, tl.x + sz.width)
+                                 else Brush.verticalGradient(listOf(Color(0xFF5E6675), Color(0xFFE6EBF2), Color(0xFF7C8494), Color(0xFF3B414C)), tl.y, tl.y + sz.height)
+                        drawRect(br, tl, sz)
+                        // joints
+                        val n = ((if (vert) sz.height else sz.width) / (u * 2.2f)).toInt()
+                        for (k in 1..n) {
+                            if (vert) drawRect(Color(0xFF2B3038), Offset(tl.x, tl.y + k * u * 2.2f), Size(sz.width, 2.5f))
+                            else drawRect(Color(0xFF2B3038), Offset(tl.x + k * u * 2.2f, tl.y), Size(2.5f, sz.height))
+                        }
+                    }
+                    pipe(Offset(0f, oy - fr), Size(size.width, fr), false)
+                    pipe(Offset(-fr, oy - fr), Size(fr, FH * u + fr), true)
+                    pipe(Offset(size.width, oy - fr), Size(fr, FH * u + fr), true)
+                    // bricks: flat colour, light top-left edge, dark bottom-right edge and a shadow on the floor
+                    g.bricks.forEach { b ->
+                        val tl = Offset(X(b.c.toFloat()), Y(TOP + b.r * BH)); val sz = Size(u, BH * u)
+                        drawRect(Color.Black.copy(alpha = 0.55f), tl + Offset(u * 0.18f, u * 0.18f), sz)
+                    }
                     g.bricks.forEach { b ->
                         val col = BRICKCOL[b.kind] ?: Color.White
-                        val tl = Offset(X(b.c.toFloat()) + 1f, Y(TOP + b.r * BH) + 1f)
-                        val sz = Size(u - 2f, BH * u - 2f)
-                        drawRoundRect(Brush.verticalGradient(listOf(col.copy(alpha = 1f), lerpC(col, Color.Black, 0.35f)), tl.y, tl.y + sz.height), tl, sz, CornerRadius(u * 0.06f))
-                        drawRect(Color.White.copy(alpha = if (b.kind == 's' || b.kind == 'G') 0.65f else 0.4f), tl, Size(sz.width, sz.height * 0.18f))
-                        drawRect(Color.Black.copy(alpha = 0.35f), Offset(tl.x, tl.y + sz.height * 0.82f), Size(sz.width, sz.height * 0.18f))
-                        if (b.kind == 'G' || b.kind == 's') drawLine(Color.White.copy(alpha = 0.7f), Offset(tl.x + sz.width * 0.15f, tl.y + sz.height * 0.75f), Offset(tl.x + sz.width * 0.35f, tl.y + sz.height * 0.25f), 2f)
+                        val tl = Offset(X(b.c.toFloat()), Y(TOP + b.r * BH)); val sz = Size(u, BH * u)
+                        val e = max(1.5f, u * 0.07f)
+                        drawRect(Color.Black, tl, sz)
+                        drawRect(col, tl + Offset(e, e), Size(sz.width - 2 * e, sz.height - 2 * e))
+                        drawRect(lerpC(col, Color.White, 0.55f), tl + Offset(e, e), Size(sz.width - 2 * e, e))
+                        drawRect(lerpC(col, Color.White, 0.55f), tl + Offset(e, e), Size(e, sz.height - 2 * e))
+                        drawRect(lerpC(col, Color.Black, 0.45f), Offset(tl.x + e, tl.y + sz.height - 2 * e), Size(sz.width - 2 * e, e))
+                        drawRect(lerpC(col, Color.Black, 0.45f), Offset(tl.x + sz.width - 2 * e, tl.y + e), Size(e, sz.height - 2 * e))
+                        if (b.kind == 's' || b.kind == 'G') drawLine(Color.White.copy(alpha = 0.8f), Offset(tl.x + sz.width * 0.2f, tl.y + sz.height * 0.7f), Offset(tl.x + sz.width * 0.4f, tl.y + sz.height * 0.3f), 2f)
                     }
-                    // capsules
+                    // capsules: rounded, coloured, with the letter
                     g.caps.forEach { c ->
                         val col = CAPCOL[c.type] ?: Color.White
-                        val tl = Offset(X(c.x - 0.45f), Y(c.y - 0.2f)); val sz = Size(0.9f * u, 0.4f * u)
-                        drawRoundRect(Brush.verticalGradient(listOf(lerpC(col, Color.White, 0.45f), col, lerpC(col, Color.Black, 0.4f)), tl.y, tl.y + sz.height), tl, sz, CornerRadius(sz.height / 2))
-                        val tx = tm.measure(c.type.toString(), TextStyle(color = Color.White, fontSize = (0.3f * u / density).sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center))
+                        val tl = Offset(X(c.x - 0.45f), Y(c.y - 0.2f)); val sz = Size(0.9f * u, 0.42f * u)
+                        drawRoundRect(Color.Black.copy(alpha = 0.5f), tl + Offset(u * 0.15f, u * 0.15f), sz, CornerRadius(sz.height / 2))
+                        drawRoundRect(Brush.verticalGradient(listOf(lerpC(col, Color.White, 0.5f), col, lerpC(col, Color.Black, 0.45f)), tl.y, tl.y + sz.height), tl, sz, CornerRadius(sz.height / 2))
+                        val tx = tm.measure(c.type.toString(), TextStyle(color = Color(0xFFFFF4C2), fontSize = (0.3f * u / density).sp, fontWeight = FontWeight.Black, fontFamily = Mono, textAlign = TextAlign.Center))
                         drawText(tx, topLeft = Offset(tl.x + (sz.width - tx.size.width) / 2, tl.y + (sz.height - tx.size.height) / 2))
                     }
-                    // laser shots
-                    g.shots.forEach { s -> drawLine(Color(0xFFFF6A6A), Offset(X(s.x), Y(s.y)), Offset(X(s.x), Y(s.y + 0.4f)), u * 0.08f) }
-                    // particles
-                    g.bits.forEach { p -> drawCircle(p.col.copy(alpha = (p.life * 1.6f).coerceIn(0f, 1f)), u * 0.06f, Offset(X(p.x), Y(p.y))) }
-                    // paddle (Vaus): silver body, red ends; red cannons when the laser is on
+                    g.shots.forEach { s -> drawRect(Color(0xFFFFE03A), Offset(X(s.x) - u * 0.04f, Y(s.y)), Size(u * 0.08f, u * 0.4f)) }
+                    g.bits.forEach { p -> drawRect(p.col.copy(alpha = (p.life * 1.6f).coerceIn(0f, 1f)), Offset(X(p.x), Y(p.y)), Size(u * 0.1f, u * 0.1f)) }
+                    // the paddle: silver body, red ends, a blue light in the middle; cannons for the laser
                     val pl = X(g.px - g.pw / 2); val pt = Y(PY); val pwPx = g.pw * u; val ph = PH * u
-                    drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFF2F5FA), Color(0xFF8A95A6), Color(0xFF4C5566)), pt, pt + ph), Offset(pl, pt), Size(pwPx, ph), CornerRadius(ph / 2))
-                    val endCol = if (g.power == 'L') Color(0xFFFF3B3B) else if (g.power == 'C') Color(0xFF34D058) else Color(0xFFE53935)
-                    drawRoundRect(endCol, Offset(pl, pt), Size(ph * 1.1f, ph), CornerRadius(ph / 2))
-                    drawRoundRect(endCol, Offset(pl + pwPx - ph * 1.1f, pt), Size(ph * 1.1f, ph), CornerRadius(ph / 2))
+                    drawRoundRect(Color.Black.copy(alpha = 0.5f), Offset(pl + u * 0.15f, pt + u * 0.15f), Size(pwPx, ph), CornerRadius(ph / 2))
+                    drawRoundRect(Brush.verticalGradient(listOf(Color(0xFFF2F5FA), Color(0xFF9AA4B4), Color(0xFF4C5566)), pt, pt + ph), Offset(pl, pt), Size(pwPx, ph), CornerRadius(ph / 2))
+                    val endCol = when (g.power) { 'L' -> Color(0xFFFF3B3B); 'C' -> Color(0xFF34D058); else -> Color(0xFFD8262E) }
+                    drawRoundRect(Brush.verticalGradient(listOf(lerpC(endCol, Color.White, 0.4f), endCol, lerpC(endCol, Color.Black, 0.4f)), pt, pt + ph), Offset(pl, pt), Size(ph * 1.2f, ph), CornerRadius(ph / 2))
+                    drawRoundRect(Brush.verticalGradient(listOf(lerpC(endCol, Color.White, 0.4f), endCol, lerpC(endCol, Color.Black, 0.4f)), pt, pt + ph), Offset(pl + pwPx - ph * 1.2f, pt), Size(ph * 1.2f, ph), CornerRadius(ph / 2))
+                    drawRect(Color(0xFF6FD3FF), Offset(pl + pwPx / 2 - u * 0.25f, pt + ph * 0.35f), Size(u * 0.5f, ph * 0.3f))
                     if (g.power == 'L') {
                         drawRect(Color(0xFFFF6A6A), Offset(pl + u * 0.12f, pt - ph * 0.5f), Size(u * 0.16f, ph * 0.6f))
                         drawRect(Color(0xFFFF6A6A), Offset(pl + pwPx - u * 0.28f, pt - ph * 0.5f), Size(u * 0.16f, ph * 0.6f))
                     }
-                    // balls
                     g.balls.forEach { b ->
-                        drawCircle(Color(0x55AEE3FF), R * u * 2.2f, Offset(X(b.x), Y(b.y)))
-                        drawCircle(Brush.radialGradient(listOf(Color.White, Color(0xFFBFD2E6)), Offset(X(b.x) - R * u * 0.3f, Y(b.y) - R * u * 0.3f), R * u * 1.3f), R * u, Offset(X(b.x), Y(b.y)))
+                        drawCircle(Color.Black.copy(alpha = 0.5f), R * u, Offset(X(b.x) + u * 0.12f, Y(b.y) + u * 0.12f))
+                        drawCircle(Brush.radialGradient(listOf(Color.White, Color(0xFFB8C2CF)), Offset(X(b.x) - R * u * 0.3f, Y(b.y) - R * u * 0.3f), R * u * 1.3f), R * u, Offset(X(b.x), Y(b.y)))
                     }
                     if (g.msgT > 0f && !g.over) {
-                        val tx = tm.measure(g.msg, TextStyle(color = Color.White.copy(alpha = min(1f, g.msgT * 2f)), fontSize = 22.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center))
+                        val tx = tm.measure(g.msg.uppercase(), TextStyle(color = Color.White.copy(alpha = min(1f, g.msgT * 2f)), fontSize = 16.sp, fontWeight = FontWeight.Black, fontFamily = Mono, textAlign = TextAlign.Center))
                         drawText(tx, topLeft = Offset((size.width - tx.size.width) / 2, Y(FH * 0.62f)))
-                    }
-                    if (g.balls.any { it.stuck } && g.msgT <= 0f && !g.over) {
-                        val tx = tm.measure(L("Ťukni = odpal", "Tap to launch", "Tippen = Start"), TextStyle(color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, fontWeight = FontWeight.Bold))
-                        drawText(tx, topLeft = Offset((size.width - tx.size.width) / 2, Y(FH * 0.7f)))
                     }
                 }
                 if (g.over) {
-                    Column(Modifier.align(Alignment.Center).clip(RoundedCornerShape(14.dp)).background(Color(0xE0101830)).padding(18.dp),
+                    Column(Modifier.align(Alignment.Center).background(Color(0xE0000000)).padding(16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        T(if (g.won) L("VYHRÁL JSI!", "YOU WIN!", "GEWONNEN!") else "GAME OVER", 22.sp, Color(0xFFFF5FD2), FontWeight.ExtraBold)
-                        T(L("Skóre ", "Score ", "Punkte ") + g.score, 15.sp, Color.White, FontWeight.Bold)
-                        Btn(L("Znovu", "Again", "Nochmal"), BK.GOLD, Modifier.width(150.dp), height = 38.dp) {
+                        ArcadeText(if (g.won) "CONGRATULATIONS" else "GAME OVER", 18.sp, Color(0xFFFF3B3B))
+                        ArcadeText(g.score.toString(), 16.sp, Color.White)
+                        Btn(L("Znovu", "Again", "Nochmal"), BK.GOLD, Modifier.width(150.dp), height = 36.dp) {
                             g.lives = 3; g.score = 0; g.over = false; g.load(0); restart++
                         }
-                        Btn(L("Konec", "Quit", "Beenden"), BK.GHOST, Modifier.width(150.dp), height = 38.dp) { Ark.on = false }
+                        Btn(L("Konec", "Quit", "Beenden"), BK.GHOST, Modifier.width(150.dp), height = 36.dp) { Ark.on = false }
                     }
                 }
             }
-            // right panel: what the capsules do
-            Column(Modifier.width(170.dp).fillMaxHeight().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                listOf(
-                    'D' to L("3 míčky", "3 balls", "3 Bälle"), 'E' to L("delší pálka", "longer paddle", "längerer Schläger"),
-                    'L' to L("laser – ťukej", "laser – tap", "Laser – tippen"), 'C' to L("chytání", "catch", "fangen"),
-                    'S' to L("zpomalení", "slow", "langsam"), 'P' to L("život navíc", "extra life", "Extraleben"),
-                    'B' to L("další kolo", "next round", "nächste Runde"),
-                ).forEach { (k, t) ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.size(30.dp, 14.dp).clip(RoundedCornerShape(7.dp)).background(CAPCOL.getValue(k)), contentAlignment = Alignment.Center) {
-                            T(k.toString(), 9.sp, Color.White, FontWeight.Black)
-                        }
-                        T(t, 11.sp, Color.White.copy(alpha = 0.85f))
+            // right: logo, scores, friends' best and the fire button
+            Column(Modifier.width(236.dp).fillMaxHeight().padding(start = 18.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { ArkLogo() }
+                    Box(Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x22FFFFFF)).pointerInput(Unit) {
+                        awaitEachGesture { awaitFirstDown().consume(); val up = waitForUpOrCancellation(); if (up != null) { save(g.score); Ark.on = false } }
+                    }, contentAlignment = Alignment.Center) { ArcadeText("✕", 13.sp, Color.White) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column { ArcadeText("1UP", 11.sp, Color(0xFFFF3B3B)); ArcadeText(g.score.toString(), 14.sp, Color.White) }
+                    Column { ArcadeText("HIGH SCORE", 11.sp, Color(0xFFFF3B3B)); ArcadeText(best.toString(), 14.sp, Color.White) }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ArcadeText("ROUND ${g.level + 1}", 11.sp, Color(0xFFFFE03A))
+                    repeat(min(g.lives - 1, 6).coerceAtLeast(0)) {
+                        Box(Modifier.size(16.dp, 5.dp).clip(RoundedCornerShape(3.dp)).background(Brush.horizontalGradient(listOf(Color(0xFFD8262E), Color(0xFFC9D1DB), Color(0xFFC9D1DB), Color(0xFFD8262E)))))
                     }
                 }
-                Box(Modifier.weight(1f)) {}
-                Btn("✕ " + L("Konec", "Quit", "Beenden"), BK.GHOST, Modifier.width(130.dp), height = 34.dp) {
-                    if (g.score > 0) Game.setS("ark-best", max(best, g.score).toString())
-                    Ark.on = false
+                Spacer(Modifier.height(4.dp))
+                ArcadeText(L("PŘÁTELÉ", "FRIENDS", "FREUNDE"), 10.sp, Color(0xFF6FD3FF))
+                val rows = top.ifEmpty { if (best > 0) listOf(ArkTop(Game.P["hero"]?.name ?: "YOU", best, true)) else emptyList() }
+                rows.take(6).forEachIndexed { i, r ->
+                    Row(Modifier.fillMaxWidth()) {
+                        ArcadeText("${i + 1}. " + r.name.uppercase().take(9), 11.sp, if (r.me) Color(0xFFFFE03A) else Color.White, Modifier.weight(1f))
+                        ArcadeText(r.score.toString(), 11.sp, if (r.me) Color(0xFFFFE03A) else Color.White)
+                    }
                 }
+                if (rows.isEmpty()) ArcadeText("—", 11.sp, Color(0x66FFFFFF))
+                Spacer(Modifier.weight(1f))
+                // fire: launch the ball, let go of a caught one, shoot the laser
+                val stuck = g.balls.any { it.stuck }
+                val label = when { stuck -> L("START", "START", "START"); g.power == 'L' -> L("PAL", "FIRE", "FEUER"); else -> L("PAL", "FIRE", "FEUER") }
+                Box(
+                    Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(29.dp))
+                        .background(Brush.verticalGradient(listOf(Color(0xFFFF6A6A), Color(0xFFD8262E), Color(0xFF8E1218))))
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                awaitFirstDown().consume()
+                                g.launch(); g.fire()
+                                waitForUpOrCancellation()
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) { ArcadeText(label, 20.sp, Color.White) }
             }
         }
     }

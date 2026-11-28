@@ -75,8 +75,8 @@ fun PlayCards(title: String, sub: String, tilt: Offset, onClick: () -> Unit) {
     val pressed by src.collectIsPressedAsState()
     val dn = LocalDensity.current.density
     val ph = t * 2f * PI.toFloat()
-    var suitNow by remember { mutableStateOf(1) }
-    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(2800); suitNow = (suitNow + 1) % 4 } }
+    // a new suit each time the lobby opens (coming back from a game or starting the app)
+    val suitNow = remember { kotlin.random.Random.nextInt(4) }
     Box(
         Modifier.size(190.dp, 176.dp).clickable(src, null) {
             if (busy) return@clickable
@@ -100,7 +100,7 @@ fun PlayCards(title: String, sub: String, tilt: Offset, onClick: () -> Unit) {
             // each card breathes (bigger / smaller) and floats up and down, a little out of step
             val s1 = 1f + 0.05f * sin(ph); val y1 = 5f * sin(ph + 0.6f)
             val s2 = 1f + 0.05f * sin(ph + 1.9f); val y2 = 5f * sin(ph + 2.5f)
-            // Q and 3 suited; every few seconds the suit turns over to the next one (♠ ♥ ♦ ♣)
+            // Q and 3 suited
             val suit = suitNow
             androidx.compose.animation.Crossfade(suit, Modifier.graphicsLayer(scaleX = s1, scaleY = s1, rotationZ = -12f * spread, translationX = -24f * spread * dn, translationY = (4f + y1) * dn), animationSpec = tween(700), label = "q") { su ->
                 CardView(40 + su, 66.dp, "casino", glow = true)
