@@ -153,7 +153,7 @@ private class ArkState {
         score += if (b.kind == 's') 50 * (level + 1) else PTS[b.kind] ?: 50
         burst(b, 10, BRICKCOL[b.kind] ?: Color.White)
         // a capsule now and then (never while three balls are in play)
-        if (b.kind != 's' && caps.size < 2 && balls.size == 1 && Random.nextFloat() < 0.2f) {
+        if (b.kind != 's' && caps.size < 2 && Random.nextFloat() < 0.24f) {
             val pool = "SSCCLLEEDDDBP"
             caps += Cap(pool[Random.nextInt(pool.length)], b.c + 0.5f, TOP + b.r * BH + BH / 2)
         }

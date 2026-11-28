@@ -110,8 +110,6 @@ fun AppRoot(onExit: () -> Unit, setKeepOn: (Boolean) -> Unit) {
                 ToastView()
                 if (Ui.splash) Splash()
                 if (Ark.on) Arkanoid()
-                if (Lode.on) LodeGame()
-                if (Prsi.on) PrsiGameUi()
             }
         }
     }
@@ -133,8 +131,6 @@ fun AppRoot(onExit: () -> Unit, setKeepOn: (Boolean) -> Unit) {
     BackHandler {
         when {
             Ark.on -> Ark.on = false
-            Lode.on -> Lode.on = false
-            Prsi.on -> Prsi.on = false
             Ui.tip != null -> Ui.tip = null
             Ui.sheet != null -> Ui.close()
             Ui.moodSeat >= 0 -> Ui.moodSeat = -1
@@ -332,14 +328,10 @@ private fun MenuScreen(onExit: () -> Unit) {
     LaunchedEffect(Unit) { Xmas.load() }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     // tapping anywhere outside a text field drops the cursor and hides the keyboard
-    var menuAt by remember { mutableStateOf(Offset.Zero) }
-    LaunchedEffect(Unit) { Prsi.load() }
-    Box(Modifier.fillMaxSize().zIndex(30f).background(Color(0xFF050B1A)).onGloballyPositioned { menuAt = it.positionInRoot() }.tap { focus.clearFocus() }) {
+    Box(Modifier.fillMaxSize().zIndex(30f).background(Color(0xFF050B1A)).tap { focus.clearFocus() }) {
         LobbyBackground()
         // top bar
         var holdFish by remember { mutableStateOf(false) }
-        var fishAt by remember { mutableStateOf(Offset.Zero) }
-        var fishDrag by remember { mutableStateOf<Offset?>(null) }
         val holdP = remember { androidx.compose.animation.core.Animatable(0f) }
         LaunchedEffect(holdFish) {
             if (holdFish) {
@@ -349,23 +341,12 @@ private fun MenuScreen(onExit: () -> Unit) {
             } else holdP.snapTo(0f)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            FishHat(32.dp, Modifier.onGloballyPositioned { fishAt = it.positionInRoot() }.pointerInput(Unit) {
+            FishHat(32.dp, Modifier.pointerInput(Unit) {
                 awaitEachGesture {
-                    val d = awaitFirstDown(requireUnconsumed = false)
+                    awaitFirstDown(requireUnconsumed = false)
                     holdFish = true
-                    var dragging = false
-                    while (true) {
-                        val e = awaitPointerEvent()
-                        val ch = e.changes.firstOrNull { it.id == d.id } ?: break
-                        if (!ch.pressed) break
-                        if (!dragging && (ch.position - d.position).getDistance() > 10.dp.toPx()) { dragging = true; holdFish = false }
-                        if (dragging) { fishDrag = fishAt + ch.position; ch.consume() }
-                    }
+                    waitForUpOrCancellation()
                     holdFish = false
-                    // dropped on my own avatar: battleships
-                    val fd = fishDrag
-                    if (dragging && fd != null && Hidden.avatar.inflate(8.dp.toPx()).contains(fd)) Lode.on = true
-                    fishDrag = null
                 }
             })
             Column {
@@ -382,11 +363,6 @@ private fun MenuScreen(onExit: () -> Unit) {
             }
         }
         if (holdFish && holdP.value > 0.02f) FishLoader(holdP.value)
-        fishDrag?.let { fd ->
-            val dn = LocalDensity.current
-            val o = fd - menuAt
-            FishHat(40.dp, Modifier.zIndex(70f).offset(with(dn) { o.x.toDp() } - 20.dp, with(dn) { o.y.toDp() } - 20.dp))
-        }
         // left: me
         Column(
             Modifier.align(Alignment.CenterStart).padding(start = 16.dp, top = 40.dp).width(236.dp)
@@ -423,8 +399,7 @@ private fun MenuScreen(onExit: () -> Unit) {
             Modifier.align(Alignment.CenterEnd).padding(end = 16.dp, top = 40.dp).width(214.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End,
         ) {
-            if (Prsi.mode) LobbyRow("🌧 " + L("Prší", "Prší", "Prší"), L("Proti počítači", "Vs the computer", "Gegen den Computer")) { Prsi.on = true }
-            else LobbyRow(L("Trénink", "Practice", "Training"),
+            LobbyRow(L("Trénink", "Practice", "Training"),
                 if (gOn) L("Pokračovat · hand #${gs!!.handNo}", "Continue · hand #${gs!!.handNo}", "Weiter · Hand #${gs!!.handNo}") else L("Proti počítači", "Vs the computer", "Gegen den Computer"),
                 hot = gOn, extra = if (gOn) L("Nový", "New", "Neu") else null, onExtra = { O.stopPolling(); Ui.openGameSetup() }) {
                 O.stopPolling()
@@ -658,9 +633,7 @@ private fun ProfileBlock() {
     watch()
     val me = Game.P.getValue("hero")
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.onGloballyPositioned { Hidden.avatar = androidx.compose.ui.geometry.Rect(it.positionInRoot(), androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat())) }) {
-            Avatar(me, 52.dp, ring = LobbyBlue, border = 2.dp)
-        }
+        Avatar(me, 52.dp, ring = LobbyBlue, border = 2.dp)
         Column(Modifier.weight(1f)) {
             T(L("HRÁČ", "PLAYER", "SPIELER"), 9.5.sp, LobbyBlue, FontWeight.ExtraBold, letter = 2.sp)
             NameField()
@@ -926,10 +899,4 @@ private fun androidx.compose.foundation.layout.BoxScope.FishLoader(p: Float) {
             T("${(p * 100).toInt()} %", 13.sp, Color.White, num = true)
         }
     }
-}
-
-
-/** Places the hidden games need to know about. */
-object Hidden {
-    var avatar = androidx.compose.ui.geometry.Rect.Zero
 }

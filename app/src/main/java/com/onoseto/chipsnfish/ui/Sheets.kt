@@ -1031,15 +1031,8 @@ private fun AppInfoPart() {
     val ctx = LocalContext.current
     var n by remember { mutableStateOf(com.onoseto.chipsnfish.ErrorLog.count()) }
     var note by remember { mutableStateOf("") }
-    val taps = remember { ArrayList<Long>() }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        // seven quick taps on the fish switch the secret Prší mode
-        FishHat(40.dp, Modifier.clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {
-            val now = System.currentTimeMillis()
-            if (taps.isNotEmpty() && now - taps.last() > 1000) taps.clear()
-            taps += now
-            if (taps.size >= 7) { taps.clear(); Prsi.toggle() }
-        })
+        FishHat(40.dp)
         Column {
             T("Hold'em Chips&Fish", 16.sp, Color.White, FontWeight.ExtraBold)
             T("Onoseto Studio", 12.sp, GlassMuted, FontWeight.Bold)
