@@ -21,6 +21,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -1030,8 +1031,15 @@ private fun AppInfoPart() {
     val ctx = LocalContext.current
     var n by remember { mutableStateOf(com.onoseto.chipsnfish.ErrorLog.count()) }
     var note by remember { mutableStateOf("") }
+    val taps = remember { ArrayList<Long>() }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        FishHat(40.dp)
+        // seven quick taps on the fish switch the secret Prší mode
+        FishHat(40.dp, Modifier.clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {
+            val now = System.currentTimeMillis()
+            if (taps.isNotEmpty() && now - taps.last() > 1000) taps.clear()
+            taps += now
+            if (taps.size >= 7) { taps.clear(); Prsi.toggle() }
+        })
         Column {
             T("Hold'em Chips&Fish", 16.sp, Color.White, FontWeight.ExtraBold)
             T("Onoseto Studio", 12.sp, GlassMuted, FontWeight.Bold)
