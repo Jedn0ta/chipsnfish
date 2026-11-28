@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,6 +75,8 @@ fun PlayCards(title: String, sub: String, tilt: Offset, onClick: () -> Unit) {
     val pressed by src.collectIsPressedAsState()
     val dn = LocalDensity.current.density
     val ph = t * 2f * PI.toFloat()
+    var suitNow by remember { mutableStateOf(1) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(2800); suitNow = (suitNow + 1) % 4 } }
     Box(
         Modifier.size(190.dp, 176.dp).clickable(src, null) {
             if (busy) return@clickable
@@ -97,8 +100,14 @@ fun PlayCards(title: String, sub: String, tilt: Offset, onClick: () -> Unit) {
             // each card breathes (bigger / smaller) and floats up and down, a little out of step
             val s1 = 1f + 0.05f * sin(ph); val y1 = 5f * sin(ph + 0.6f)
             val s2 = 1f + 0.05f * sin(ph + 1.9f); val y2 = 5f * sin(ph + 2.5f)
-            CardView(48, 66.dp, "picture", glow = true, modifier = Modifier.graphicsLayer(scaleX = s1, scaleY = s1, rotationZ = -12f * spread, translationX = -24f * spread * dn, translationY = (4f + y1) * dn))
-            CardView(49, 66.dp, "picture", glow = true, modifier = Modifier.graphicsLayer(scaleX = s2, scaleY = s2, rotationZ = 10f * spread, translationX = 24f * spread * dn, translationY = y2 * dn))
+            // Q and 3 suited; every few seconds the suit turns over to the next one (♠ ♥ ♦ ♣)
+            val suit = suitNow
+            androidx.compose.animation.Crossfade(suit, Modifier.graphicsLayer(scaleX = s1, scaleY = s1, rotationZ = -12f * spread, translationX = -24f * spread * dn, translationY = (4f + y1) * dn), animationSpec = tween(700), label = "q") { su ->
+                CardView(40 + su, 66.dp, "casino", glow = true)
+            }
+            androidx.compose.animation.Crossfade(suit, Modifier.graphicsLayer(scaleX = s2, scaleY = s2, rotationZ = 10f * spread, translationX = 24f * spread * dn, translationY = y2 * dn), animationSpec = tween(700, delayMillis = 180), label = "3") { su ->
+                CardView(4 + su, 66.dp, "casino", glow = true)
+            }
         }
         // the title, written over the cards
         Column(Modifier.align(Alignment.BottomCenter).graphicsLayer(scaleX = 1f + 0.12f * f, scaleY = 1f + 0.12f * f), horizontalAlignment = Alignment.CenterHorizontally) {

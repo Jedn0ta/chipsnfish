@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.verticalScroll
 import com.onoseto.chipsnfish.L
 import com.onoseto.chipsnfish.game.Cards
@@ -104,6 +105,7 @@ fun AppRoot(onExit: () -> Unit, setKeepOn: (Boolean) -> Unit) {
                 TipOverlay()
                 ToastView()
                 if (Ui.splash) Splash()
+                if (Ark.on) Arkanoid()
             }
         }
     }
@@ -124,6 +126,7 @@ fun AppRoot(onExit: () -> Unit, setKeepOn: (Boolean) -> Unit) {
     LaunchedEffect(keep) { setKeepOn(keep) }
     BackHandler {
         when {
+            Ark.on -> Ark.on = false
             Ui.tip != null -> Ui.tip = null
             Ui.sheet != null -> Ui.close()
             Ui.moodSeat >= 0 -> Ui.moodSeat = -1
@@ -324,8 +327,24 @@ private fun MenuScreen(onExit: () -> Unit) {
     Box(Modifier.fillMaxSize().zIndex(30f).background(Color(0xFF050B1A)).tap { focus.clearFocus() }) {
         LobbyBackground()
         // top bar
+        var holdFish by remember { mutableStateOf(false) }
+        val holdP = remember { androidx.compose.animation.core.Animatable(0f) }
+        LaunchedEffect(holdFish) {
+            if (holdFish) {
+                holdP.snapTo(0f)
+                holdP.animateTo(1f, androidx.compose.animation.core.tween(7000, easing = androidx.compose.animation.core.LinearEasing))
+                holdFish = false; holdP.snapTo(0f); Ark.on = true
+            } else holdP.snapTo(0f)
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            FishHat(32.dp)
+            FishHat(32.dp, Modifier.pointerInput(Unit) {
+                androidx.compose.foundation.gestures.awaitEachGesture {
+                    androidx.compose.foundation.gestures.awaitFirstDown(requireUnconsumed = false)
+                    holdFish = true
+                    androidx.compose.foundation.gestures.waitForUpOrCancellation()
+                    holdFish = false
+                }
+            })
             Column {
                 T("HOLD'EM", 11.sp, LobbyBlue, num = true, letter = 4.sp, lineHeight = 12.sp)
                 T("CHIPS&FISH", 22.sp, Color.White, num = true, letter = 1.5.sp, lineHeight = 24.sp)
@@ -339,6 +358,7 @@ private fun MenuScreen(onExit: () -> Unit) {
                 Ui.confirm(L("Ukončit aplikaci?", "Quit the app?", "App beenden?"), L("Všechno se uloží, příště pokračuješ tam, kde jsi skončil.", "Everything is saved, next time you continue where you left off.", "Alles wird gespeichert."), L("Ukončit", "Quit", "Beenden")) { g.saveLocal(); onExit() }
             }
         }
+        if (holdFish && holdP.value > 0.02f) FishLoader(holdP.value)
         // left: me
         Column(
             Modifier.align(Alignment.CenterStart).padding(start = 16.dp, top = 40.dp).width(236.dp)
@@ -854,5 +874,25 @@ private fun NameBar() {
             )
         }
         T("✎", 14.sp, C.muted)
+    }
+}
+
+
+/** Slowly filling ring in the middle of the screen while the fish chip is held. */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.FishLoader(p: Float) {
+    Box(Modifier.align(Alignment.Center).zIndex(60f).size(130.dp), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val w = size.minDimension * 0.07f
+            drawCircle(Color(0xCC050B1A), size.minDimension / 2)
+            drawArc(Color.White.copy(alpha = 0.12f), 0f, 360f, false, topLeft = Offset(w, w), size = androidx.compose.ui.geometry.Size(size.width - 2 * w, size.height - 2 * w), style = androidx.compose.ui.graphics.drawscope.Stroke(w))
+            drawArc(Brush.sweepGradient(listOf(Color(0xFF2EE6F0), Color(0xFFFF5FD2), Color(0xFFFFE03A), Color(0xFF2EE6F0))), -90f, 360f * p, false,
+                topLeft = Offset(w, w), size = androidx.compose.ui.geometry.Size(size.width - 2 * w, size.height - 2 * w),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            FishLogo(Modifier.size(44.dp))
+            T("${(p * 100).toInt()} %", 13.sp, Color.White, num = true)
+        }
     }
 }

@@ -119,6 +119,19 @@ object Game {
     }
 
     // ================= persistence =================
+    /** Resets everybody's statistics (notes stay); players not at the table drop out of the list until met again. */
+    fun clearStats() {
+        val seated = st.seats.map { it.pid }.toSet()
+        P.values.forEach { p ->
+            p.hands = 0; p.vp = 0; p.pfr = 0; p.agg = 0; p.calls = 0; p.caught = 0; p.showed = 0; p.games = 0
+            if (p.id != "hero" && p.id !in seated) p.stored = false
+        }
+        saveLocal(); bump()
+        toast(L("Statistiky vymazány", "Statistics cleared", "Statistik gelöscht"))
+    }
+
+    fun clearGames() { G.clear(); saveLocal(); bump(); toast(L("Hry vymazány", "Games cleared", "Spiele gelöscht")) }
+
     fun getS(k: String): String? = prefs.getString(k, null)
     fun setS(k: String, v: String?) {
         prefs.edit().apply { if (v == null) remove(k) else putString(k, v) }.apply()

@@ -68,6 +68,13 @@ fun PlayersView() {
             T(L("Statistiky", "Statistics", "Statistiken"), 26.sp, Color.White, FontWeight.ExtraBold)
             Pill(L("Hráči", "Players", "Spieler"), !showGames) { showGames = false }
             Pill(L("Hry s přáteli · ${g.G.size}", "Games with friends · ${g.G.size}", "Spiele mit Freunden · ${g.G.size}"), showGames) { showGames = true }
+            Spacer(Modifier.weight(1f))
+            Btn("🗑 " + L("Vymazat", "Clear", "Löschen"), BK.GHOST, Modifier.width(120.dp), height = 34.dp) {
+                if (showGames) Ui.confirm(L("Vymazat hry s přáteli?", "Clear games with friends?", "Spiele mit Freunden löschen?"),
+                    L("Zmizí celý seznam odehraných her. Nedá se to vrátit.", "The whole list of played games goes away. This can't be undone.", "Die ganze Liste verschwindet. Nicht umkehrbar."), L("Vymazat", "Clear", "Löschen")) { g.clearGames() }
+                else Ui.confirm(L("Vymazat statistiky hráčů?", "Clear player statistics?", "Spielerstatistik löschen?"),
+                    L("Vynulují se hendy, VPIP, PFR, AF a styl hry všech hráčů. Poznámky zůstanou. Nedá se to vrátit.", "Hands, VPIP, PFR, AF and playing style of all players are reset. Notes stay. This can't be undone.", "Hände, VPIP, PFR, AF und Spielstil aller Spieler werden zurückgesetzt. Notizen bleiben."), L("Vymazat", "Clear", "Löschen")) { g.clearStats() }
+            }
         }
         if (showGames) { GamesRow(); return@Column }
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
