@@ -350,6 +350,31 @@ private fun Board(g: ChessGame, tick: Int, onMove: (Int) -> Unit, onUndo: () -> 
         slide.animateTo(1f, androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing))
     }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var failed3d by remember { mutableStateOf(false) }
+    // a tap on square s: pick a piece, or move the picked one there
+    fun onSquare(s: Int) {
+        if (!myTurn || promoFor != null) return
+        val pc = g.pos.b[s]
+        if (sel >= 0) {
+            val ms = legal.filter { Chess.from(it) == sel && Chess.to(it) == s }
+            if (ms.size > 1) { promoFor = ms; return }
+            if (ms.size == 1) { sel = -1; onMove(ms[0]); return }
+        }
+        sel = if (pc != 0 && (pc > 0) == (g.me > 0) && legal.any { Chess.from(it) == s }) s else -1
+    }
+    // the last move slides (and the rook too when castling)
+    val anims = remember(g, g.moves.size) {
+        val m = g.moves.lastOrNull() ?: return@remember emptyList<Chess3DView.Anim>()
+        val t0 = android.os.SystemClock.uptimeMillis()
+        val pc = g.pos.b[Chess.to(m)]
+        buildList {
+            add(Chess3DView.Anim(pc, Chess.from(m), Chess.to(m), t0))
+            if (Chess.flag(m) == Chess.F_CASTLE) {
+                val home = Chess.rank(Chess.from(m)); val k = Chess.file(Chess.to(m)) == 6
+                add(Chess3DView.Anim(g.pos.b[Chess.sq(if (k) 5 else 3, home)], Chess.sq(if (k) 7 else 0, home), Chess.sq(if (k) 5 else 3, home), t0))
+            }
+        }
+    }
 
     Row(Modifier.fillMaxSize().padding(vertical = 6.dp, horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         // left: the two players, status, buttons
@@ -370,6 +395,7 @@ private fun Board(g: ChessGame, tick: Int, onMove: (Int) -> Unit, onUndo: () -> 
                 Pill("3D", three) { three = true; Game.setS("chess-3d", null) }
                 Pill("2D", !three) { three = false; Game.setS("chess-3d", "0") }
             }
+            if (three && !failed3d) T(L("Tažením prstu desku otočíš.", "Drag to turn the board.", "Ziehen dreht das Brett."), 10.sp, GlassMuted)
             if (g.over == null) {
                 if (g.online == null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Btn("↶", BK.GHOST, Modifier.width(56.dp), height = 34.dp) { if (g.moves.isNotEmpty() && !g.thinking) { sel = -1; onUndo() } }
@@ -385,7 +411,19 @@ private fun Board(g: ChessGame, tick: Int, onMove: (Int) -> Unit, onUndo: () -> 
         // the board
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
             val hint = g.hint
-            Canvas(Modifier.fillMaxSize().pointerInput(g, myTurn, tick, three) {
+            if (three && !failed3d) androidx.compose.ui.viewinterop.AndroidView(
+                factory = { c -> Chess3DView(c).apply { onFail = { failed3d = true; Game.toast(L("3D tu nejde, ukazuju 2D.", "3D doesn't work here, showing 2D.", "3D geht hier nicht, zeige 2D.")) } } },
+                modifier = Modifier.fillMaxSize(),
+                update = { v ->
+                    @Suppress("UNUSED_EXPRESSION") tick
+                    v.onTap = { sq -> onSquare(sq) }
+                    v.scene = Chess3DView.Scene(
+                        g.pos.b.copyOf(), g.me == -1, sel,
+                        if (sel >= 0) legal.filter { Chess.from(it) == sel }.map { Chess.to(it) }.distinct() else emptyList(),
+                        last, hint, if (Chess.inCheck(g.pos)) Chess.kingSq(g.pos, g.pos.side) else -1, anims,
+                    )
+                },
+            ) else Canvas(Modifier.fillMaxSize().pointerInput(g, myTurn, tick, three) {
                 detectTapGestures { o ->
                     if (!myTurn || promoFor != null) return@detectTapGestures
                     val bxbt: Pair<Float, Float>? = if (three) proj3d(size.width.toFloat(), size.height.toFloat()).back(o)

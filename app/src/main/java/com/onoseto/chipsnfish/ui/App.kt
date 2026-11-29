@@ -336,7 +336,7 @@ private fun MenuScreen(onExit: () -> Unit) {
         LaunchedEffect(holdFish) {
             if (holdFish) {
                 holdP.snapTo(0f)
-                holdP.animateTo(1f, androidx.compose.animation.core.tween(7000, easing = androidx.compose.animation.core.LinearEasing))
+                holdP.animateTo(1f, androidx.compose.animation.core.tween(4000, easing = androidx.compose.animation.core.LinearEasing))
                 holdFish = false; holdP.snapTo(0f); Sach.on = true
             } else holdP.snapTo(0f)
         }
