@@ -110,6 +110,8 @@ fun AppRoot(onExit: () -> Unit, setKeepOn: (Boolean) -> Unit) {
                 ToastView()
                 if (Ui.splash) Splash()
                 if (Sach.on) ChessScreen()
+                if (Ark.on) Arkanoid()
+                if (Ark.pick) GamePicker()
             }
         }
     }
@@ -130,6 +132,8 @@ fun AppRoot(onExit: () -> Unit, setKeepOn: (Boolean) -> Unit) {
     LaunchedEffect(keep) { setKeepOn(keep) }
     BackHandler {
         when {
+            Ark.pick -> Ark.pick = false
+            Ark.on -> Ark.on = false
             Sach.on -> Sach.on = false
             Ui.tip != null -> Ui.tip = null
             Ui.sheet != null -> Ui.close()
@@ -337,7 +341,7 @@ private fun MenuScreen(onExit: () -> Unit) {
             if (holdFish) {
                 holdP.snapTo(0f)
                 holdP.animateTo(1f, androidx.compose.animation.core.tween(4000, easing = androidx.compose.animation.core.LinearEasing))
-                holdFish = false; holdP.snapTo(0f); Sach.on = true
+                holdFish = false; holdP.snapTo(0f); Ark.pick = true
             } else holdP.snapTo(0f)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -908,5 +912,31 @@ private fun androidx.compose.foundation.layout.BoxScope.FishLoader(p: Float) {
             FishLogo(Modifier.size(44.dp))
             T("${(p * 100).toInt()} %", 13.sp, Color.White, num = true)
         }
+    }
+}
+
+
+/** After holding the fish chip: which hidden game. */
+@Composable
+private fun GamePicker() {
+    Box(Modifier.fillMaxSize().zIndex(79f).background(Color(0xCC02040C)).tap { Ark.pick = false }, contentAlignment = Alignment.Center) {
+        Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+            PickTile("♞", L("Šachy", "Chess", "Schach"), L("3D · počítač nebo přítel", "3D · computer or a friend", "3D · Computer oder Freund"),
+                Brush.verticalGradient(listOf(Color(0xFF6A4322), Color(0xFF2A1A0E)))) { Ark.pick = false; Sach.on = true }
+            PickTile("🧱", "FISHANOID", L("cihly, pálka a kapsle", "bricks, paddle and capsules", "Steine, Schläger, Kapseln"),
+                Brush.verticalGradient(listOf(Color(0xFF2F2F9A), Color(0xFF05051A)))) { Ark.pick = false; Ark.on = true }
+        }
+    }
+}
+
+@Composable
+private fun PickTile(icon: String, title: String, sub: String, bg: Brush, onClick: () -> Unit) {
+    Column(
+        Modifier.size(200.dp, 170.dp).clip(RoundedCornerShape(22.dp)).background(bg).border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(22.dp)).tap(onClick).padding(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+    ) {
+        T(icon, 54.sp, Color.White, lineHeight = 60.sp)
+        T(title, 20.sp, Color.White, FontWeight.ExtraBold, letter = 1.sp)
+        T(sub, 11.sp, Color.White.copy(alpha = 0.75f), maxLines = 2, align = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
