@@ -312,7 +312,12 @@ fun Avatar(p: Player, size: Dp, ring: Color? = null, shape: Shape = CircleShape,
     watch()
     val rc = ring ?: if (p.id == "hero") C.gold else C.type(Reads.effType(p))
     val img = decodeImg(p.img)
+    val mount = if (size >= 22.dp) p.mount else ""
     Box(Modifier.size(size)) {
+        // sitting in something (kart, horse, throne, ship): its back part goes behind the picture
+        if (mount.isNotEmpty()) androidx.compose.foundation.Canvas(Modifier.matchParentSize().graphicsLayer(alpha = if (dim) 0.6f else 1f)) {
+            with(Mounts) { back(mount, center, this@Canvas.size.width) }
+        }
         Box(
             Modifier.fillMaxSize().clip(shape)
                 .background(Color.hsl(hue(p.name), 0.35f, 0.32f))
@@ -342,8 +347,12 @@ fun Avatar(p: Player, size: Dp, ring: Color? = null, shape: Shape = CircleShape,
                 androidx.compose.foundation.Image(pic, null, Modifier.align(al).offset(off.x, off.y).width(size * w).graphicsLayer(alpha = a, rotationZ = if (ad.pos == "side") 8f else 0f))
             }
             hat.isNotEmpty() -> Box(
-                Modifier.align(Alignment.TopCenter).offset(x = size * 0.06f, y = -size * 0.42f).graphicsLayer(rotationZ = -14f, alpha = a),
-            ) { T(hat, (size.value * 0.5f).sp, lineHeight = (size.value * 0.6f).sp) }
+                Modifier.align(Alignment.TopCenter).offset(x = size * 0.04f, y = -size * 0.40f).graphicsLayer(rotationZ = -10f, alpha = a),
+            ) { T(hat, (size.value * 0.54f).sp, lineHeight = (size.value * 0.64f).sp) }
+        }
+        // …and its front part over it
+        if (mount.isNotEmpty()) androidx.compose.foundation.Canvas(Modifier.matchParentSize().graphicsLayer(alpha = if (dim) 0.6f else 1f)) {
+            with(Mounts) { front(mount, center, this@Canvas.size.width) }
         }
         overlay()
     }

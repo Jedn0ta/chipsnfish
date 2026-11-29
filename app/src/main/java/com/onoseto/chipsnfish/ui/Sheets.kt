@@ -917,7 +917,7 @@ private fun QuickPhrases() {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             T(L("Moje rychlé zprávy", "My quick messages", "Meine Schnellnachrichten"), 13.sp, Color.White, FontWeight.ExtraBold, modifier = Modifier.weight(1f))
-            T("${list.size}/12", 11.sp, GlassMuted, num = true)
+            T("${list.size}/16", 11.sp, GlassMuted, num = true)
         }
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             list.forEachIndexed { i, ph ->
@@ -925,12 +925,12 @@ private fun QuickPhrases() {
                     Modifier.clip(RoundedCornerShape(99.dp)).background(Color.White.copy(alpha = 0.08f)).padding(start = 9.dp, end = 3.dp, top = 3.dp, bottom = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    T(ph, 12.sp, Color.White, maxLines = 1)
+                    T(ph.replace(S.DEALER, L("(dealer)", "(dealer)", "(Geber)")), 12.sp, Color.White, maxLines = 1)
                     T("✕", 11.sp, GlassMuted, modifier = Modifier.tap { S.setPhrases(list.filterIndexed { j, _ -> j != i }) }.padding(horizontal = 5.dp))
                 }
             }
         }
-        if (list.size < 12) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (list.size < 16) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Field(nw, { nw = it.replace("\n", " ").take(40) }, Modifier.weight(1f), placeholder = L("Nová zpráva…", "New message…", "Neue Nachricht…"), minH = 36.dp)
             Btn(L("Přidat", "Add", "Hinzufügen"), BK.GOLD, height = 36.dp, enabled = nw.isNotBlank()) {
                 val t = S.clean(nw); if (t.isNotEmpty()) S.setPhrases(list + t); nw = ""

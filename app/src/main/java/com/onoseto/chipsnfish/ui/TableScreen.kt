@@ -93,6 +93,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.compose.foundation.layout.wrapContentWidth
 import com.onoseto.chipsnfish.I18n
 import com.onoseto.chipsnfish.L
 import com.onoseto.chipsnfish.game.Cards
@@ -628,6 +629,7 @@ private fun SeatMenu(k: Int, geo: Geo, w: Float) {
         if (shop) add(Triple("🍹", L("Drink", "Drink", "Drink"), { social.openPanel("drink", s.pid) }))
         if (shop) add(Triple("🍔", L("Jídlo", "Food", "Essen"), { social.openPanel("food", s.pid) }))
         if (shop) add(Triple("🎁", L("Darovat", "Give", "Schenken"), { social.openPanel("hat", s.pid) }))
+        if (shop && k == st.dealer) add(Triple("💰", L("Dýško", "Tip", "Trinkgeld"), { social.openPanel("tip", s.pid) }))
         if (social.available()) add(Triple("😀", L("Emoji", "Emoji", "Emoji"), { social.openPanel("emoji", s.pid) }))
         add(Triple("ⓘ", L("Profil", "Profile", "Profil"), { Ui.open("seat", k) }))
     }
@@ -815,16 +817,17 @@ private fun SeatView(
                     val rv = st.reveal?.get(k)
                     val pk = g.peekCards(k)
                     if (g.gm() && rv != null) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) { rv.forEach { CardView(it, (25 * sc).dp) } }
+                        // shown at the end of the hand: big enough to read from across the table
+                        Row(Modifier.zIndex(6f).wrapContentWidth(unbounded = true, align = Alignment.Start), horizontalArrangement = Arrangement.spacedBy(2.dp)) { rv.forEach { CardView(it, (38 * sc).dp) } }
                     } else if (pk != null) {
                         // I folded and this player lets folded players look
                         Box {
-                            Row(Modifier.alpha(0.85f), horizontalArrangement = Arrangement.spacedBy(2.dp)) { pk.forEach { CardView(it, (25 * sc).dp) } }
+                            Row(Modifier.alpha(0.85f), horizontalArrangement = Arrangement.spacedBy(2.dp)) { pk.forEach { CardView(it, (32 * sc).dp) } }
                             T("👁", (10 * sc).sp, modifier = Modifier.align(Alignment.TopEnd).offset((4 * sc).dp, (-6 * sc).dp))
                         }
                     } else if (g.gm() && st.one?.get(k) != null && !s.folded) {
                         // one card shown on request
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) { CardView(st.one!!.getValue(k), (25 * sc).dp); CardBack((25 * sc).dp) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) { CardView(st.one!!.getValue(k), (32 * sc).dp); CardBack((32 * sc).dp) }
                     }
                 }
             }

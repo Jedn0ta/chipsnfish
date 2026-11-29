@@ -331,12 +331,11 @@ private fun FriendsTab() {
 private fun FriendMedal(f: OFriend) {
     watch()
     val ring = when { f.table != null -> LobbyBlue; f.online -> C.win; else -> Color.White.copy(alpha = 0.25f) }
-    Column(Modifier.width(96.dp).tap { Ui.open("friend", f) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Box(
-            Modifier.size(66.dp).glass(androidx.compose.foundation.shape.CircleShape, if (f.online) Color(0x3326D07C) else Color(0x2A2A5CA8), lift = 8.dp).padding(4.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Avatar(Player(f.uid, f.name, img = f.img, hat = Game.P[f.uid]?.hat ?: ""), 56.dp, ring = ring, border = 2.5.dp, dim = !f.online && f.table == null) {
+    Column(Modifier.width(96.dp).padding(top = 24.dp).tap { Ui.open("friend", f) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        // the glass disc is only the background: hats and mounts stick out over it, nothing gets cut
+        Box(Modifier.size(66.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.matchParentSize().glass(androidx.compose.foundation.shape.CircleShape, if (f.online) Color(0x3326D07C) else Color(0x2A2A5CA8), lift = 8.dp))
+            Avatar(Player(f.uid, f.name, img = f.img, hat = f.hat.ifEmpty { Game.P[f.uid]?.hat ?: "" }, mount = f.mount.ifEmpty { Game.P[f.uid]?.mount ?: "" }), 56.dp, ring = ring, border = 2.5.dp, dim = !f.online && f.table == null) {
                 Box(Modifier.align(Alignment.BottomEnd).size(13.dp).clip(androidx.compose.foundation.shape.CircleShape)
                     .background(if (f.table != null) Color(0xFF2F7BFF) else if (f.online) C.win else Color(0xFF55646E)).border(2.dp, Color(0xFF0E1A33), androidx.compose.foundation.shape.CircleShape))
             }

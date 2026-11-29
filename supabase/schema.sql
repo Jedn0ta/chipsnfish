@@ -864,7 +864,8 @@ create or replace function cf_drink_price(k text) returns int language sql immut
   select case k when 'coffee' then 20 when 'beer' then 50 when 'wine' then 80
                 when 'cocktail' then 120 when 'whisky' then 150 when 'champagne' then 400
                 when 'fries' then 30 when 'hotdog' then 40 when 'pizza' then 60 when 'burger' then 80
-                when 'sushi' then 120 when 'cake' then 100 end
+                when 'sushi' then 120 when 'cake' then 100
+                when 'juice' then 30 when 'jager' then 120 when 'wrussian' then 130 end
 $$;
 
 -- an emoji message: up to 5 indexes into the app's emoji set, e.g. '3,17,5'
@@ -919,7 +920,8 @@ begin
     'hole', jsonb_build_object('hand', v_hand, 'cards', v_hole),
     'players', (select coalesce(jsonb_agg(jsonb_build_object('uid', cp.uid, 'name', cp.name, 'img', case when p_ver = 0 or t.ver <> p_ver then cp.img else null end,
                   'on', cp.seen > now() - interval '15 seconds', 'pending', cp.pending, 'left', cp.left_at is not null,
-                  'hat', coalesce((select pr.hat from cf_profiles pr where pr.uid = cp.uid), '')) order by cp.joined), '[]')
+                  'hat', coalesce((select pr.hat from cf_profiles pr where pr.uid = cp.uid), ''),
+                  'mount', coalesce((select pr.mount from cf_profiles pr where pr.uid = cp.uid), '')) order by cp.joined), '[]')
                 from cf_players cp where cp.code = t.code),
     'shows', (select coalesce(jsonb_agg(jsonb_build_object('uid', s.uid, 'cards', s.cards)), '[]') from cf_shows s where s.code = t.code and s.hand = v_hand)
   ) || cf_social(t.code);
@@ -956,7 +958,8 @@ begin
   return jsonb_build_object('bank', b, 'bonus', bonus,
     'honor', (select coalesce(sum(h.pts), 0) from cf_honor h where h.uid = u),
     'cups', (select count(*) from cf_trophies x where x.uid = u),
-    'hat', (select pr.hat from cf_profiles pr where pr.uid = u));
+    'hat', (select pr.hat from cf_profiles pr where pr.uid = u),
+    'mount', (select pr.mount from cf_profiles pr where pr.uid = u));
 end $$;
 
 -- chips won in practice games vs the computer go to the wallet (at most 300 a call, 1500 a day)
@@ -1112,6 +1115,8 @@ $$;
 -- hats (worn on the avatar, kept forever) and a short text chat
 -- ---------------------------------------------------------------------
 alter table cf_profiles add column if not exists hat text not null default '';
+-- what the avatar sits in: kart, horse, throne, ship
+alter table cf_profiles add column if not exists mount text not null default '';
 create table if not exists cf_hats (
   id bigserial primary key, uid uuid not null, kind text not null, from_uid uuid, t timestamptz not null default now());
 create index if not exists cf_hats_uid on cf_hats(uid);
@@ -1120,7 +1125,11 @@ revoke all on cf_hats from anon, authenticated;
 
 create or replace function cf_hat_price(k text) returns int language sql immutable as $$
   select case k when 'cap' then 100 when 'straw' then 150 when 'grad' then 200 when 'top' then 300
-                when 'helmet' then 120 when 'crown' then 1000 end
+                when 'helmet' then 120 when 'crown' then 1000
+                when 'kart' then 500 when 'horse' then 800 when 'throne' then 1500 when 'ship' then 2000 end
+$$;
+create or replace function cf_is_mount(k text) returns boolean language sql immutable as $$
+  select k in ('kart', 'horse', 'throne', 'ship')
 $$;
 
 -- buy a hat: for someone at the table (p_code + p_to), for myself (p_self), or for a computer player (only pays)
@@ -1140,7 +1149,8 @@ begin
   if who is not null then
     insert into cf_profiles(uid) values (who) on conflict do nothing;
     insert into cf_hats(uid, kind, from_uid) values (who, p_kind, u);
-    update cf_profiles set hat = p_kind where uid = who;
+    if cf_is_mount(p_kind) then update cf_profiles set mount = p_kind where uid = who;
+    else update cf_profiles set hat = p_kind where uid = who; end if;
     if c is not null then
       insert into cf_drinks(code, from_uid, to_uid, kind, price) values (c, u, who, 'hat:' || p_kind, pr);
       update cf_tables set ver = ver + 1 where code = c;
@@ -1154,8 +1164,13 @@ create or replace function cf_hat_wear(p_kind text) returns void
 language plpgsql security definer set search_path = public as $$
 declare u uuid := cf_me();
 begin
-  if coalesce(p_kind, '') <> '' and not exists (select 1 from cf_hats where uid = u and kind = p_kind) then raise exception 'not your hat'; end if;
-  update cf_profiles set hat = coalesce(p_kind, '') where uid = u;
+  -- '' takes the hat off, '-mount' gets out of the mount
+  if p_kind = '-mount' then update cf_profiles set mount = '' where uid = u;
+  else
+    if coalesce(p_kind, '') <> '' and not exists (select 1 from cf_hats where uid = u and kind = p_kind) then raise exception 'not your hat'; end if;
+    if cf_is_mount(p_kind) then update cf_profiles set mount = p_kind where uid = u;
+    else update cf_profiles set hat = coalesce(p_kind, '') where uid = u; end if;
+  end if;
   update cf_tables t set ver = ver + 1 where exists (select 1 from cf_players p where p.code = t.code and p.uid = u and p.left_at is null);
 end $$;
 
@@ -1163,6 +1178,7 @@ create or replace function cf_my_hats() returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
     'hat', coalesce((select hat from cf_profiles where uid = cf_me()), ''),
+    'mount', coalesce((select mount from cf_profiles where uid = cf_me()), ''),
     'hats', (select coalesce(jsonb_agg(distinct kind), '[]') from cf_hats where uid = cf_me()))
 $$;
 
@@ -1356,7 +1372,8 @@ begin
     'hole', jsonb_build_object('hand', v_hand, 'cards', v_hole),
     'players', (select coalesce(jsonb_agg(jsonb_build_object('uid', cp.uid, 'name', cp.name, 'img', case when p_ver = 0 or t.ver <> p_ver then cp.img else null end,
                   'on', cp.seen > now() - interval '15 seconds', 'pending', cp.pending, 'left', cp.left_at is not null,
-                  'hat', coalesce((select pr.hat from cf_profiles pr where pr.uid = cp.uid), '')) order by cp.joined), '[]')
+                  'hat', coalesce((select pr.hat from cf_profiles pr where pr.uid = cp.uid), ''),
+                  'mount', coalesce((select pr.mount from cf_profiles pr where pr.uid = cp.uid), '')) order by cp.joined), '[]')
                 from cf_players cp where cp.code = t.code),
     'shows', (select coalesce(jsonb_agg(jsonb_build_object('uid', s.uid, 'cards', s.cards)), '[]') from cf_shows s where s.code = t.code and s.hand = v_hand),
     'peek', cf_peek(t, u)
@@ -1582,7 +1599,7 @@ begin
   perform cf_touch_email();
   select lower(email) into me from cf_profiles where uid = u;
   return (select coalesce(jsonb_agg(jsonb_build_object(
-      'uid', p.uid, 'name', p.name, 'email', p.email, 'img', p.img, 'online', p.seen > now() - interval '3 minutes',
+      'uid', p.uid, 'name', p.name, 'email', p.email, 'img', p.img, 'hat', p.hat, 'mount', p.mount, 'online', p.seen > now() - interval '3 minutes',
       'table', (select t.code from cf_tables t join cf_players q on q.code = t.code
                 where q.uid = p.uid and q.left_at is null and q.seen > now() - interval '2 minutes' and t.status <> 'over'
                 order by q.seen desc limit 1)
@@ -1624,6 +1641,30 @@ begin
              from (select * from cf_trophies where cf_trophies.uid = u order by t desc limit 24) x),
     'total', (select coalesce(sum(h.pts), 0) from cf_honor h where h.uid = u)
   );
+end $$;
+
+-- ---------------------------------------------------------------------
+-- a tip for the dealer: chips from my wallet into his (p_code null = a computer dealer, only pays)
+-- ---------------------------------------------------------------------
+create or replace function cf_tip(p_code text, p_to uuid, p_amount int) returns int
+language plpgsql security definer set search_path = public as $$
+declare u uuid := cf_me(); c text := upper(p_code); b int;
+begin
+  if p_amount not in (10, 25, 50, 100) then raise exception 'bad tip'; end if;
+  if c is not null then
+    if not exists (select 1 from cf_players where code = c and uid = u and left_at is null) then raise exception 'not at table'; end if;
+    if p_to is null or p_to = u or not exists (select 1 from cf_players where code = c and uid = p_to and left_at is null) then raise exception 'player not at table'; end if;
+  end if;
+  perform cf_wallet();
+  update cf_profiles set bank = bank - p_amount where uid = u and bank >= p_amount returning bank into b;
+  if not found then raise exception 'no money'; end if;
+  if c is not null then
+    insert into cf_profiles(uid) values (p_to) on conflict do nothing;
+    update cf_profiles set bank = bank + p_amount where uid = p_to;
+    insert into cf_drinks(code, from_uid, to_uid, kind, price) values (c, u, p_to, 'tip', p_amount);
+    update cf_tables set ver = ver + 1 where code = c;
+  end if;
+  return b;
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -1726,7 +1767,7 @@ begin
                      'cf_group_rename','cf_groups','cf_my_tables','cf_ping',
                      'cf_friend_add','cf_friend_remove','cf_friends','cf_invite','cf_inbox','cf_inbox_dismiss',
                      'cf_wallet','cf_say','cf_drink','cf_earn','cf_fame','cf_cup_propose','cf_cup_vote','cf_delete_me',
-                     'cf_hat_buy','cf_hat_wear','cf_my_hats','cf_say_text','cf_friend_code','cf_friend_add_code','cf_set_peek','cf_ask_card','cf_ask_answer','cf_advent_open','cf_advent_days','cf_invite_at','cf_invite_answer','cf_outbox','cf_link_code','cf_link_claim','cf_me_profile','cf_chess_invite','cf_chess_my','cf_chess_get','cf_chess_answer','cf_chess_move','cf_chess_resign') then
+                     'cf_hat_buy','cf_hat_wear','cf_my_hats','cf_say_text','cf_friend_code','cf_friend_add_code','cf_set_peek','cf_ask_card','cf_ask_answer','cf_advent_open','cf_advent_days','cf_invite_at','cf_invite_answer','cf_outbox','cf_link_code','cf_link_claim','cf_me_profile','cf_chess_invite','cf_chess_my','cf_chess_get','cf_chess_answer','cf_chess_move','cf_chess_resign','cf_tip') then
       execute format('grant execute on function %s to authenticated', f.sig);
     else
       execute format('revoke all on function %s from authenticated', f.sig);

@@ -29,7 +29,10 @@ object Social {
         "😂", "😎", "🤔", "😱", "😡", "😭", "🤑", "😏", "🙄", "😴",
         "🥳", "🤯", "😬", "🤞", "👍", "👎", "👏", "🙏", "💪", "👋",
         "🔥", "💀", "🐟", "🦈", "🍀", "🎉", "💸", "💩", "🃏", "❤️",
+        STAR, "🥒", "🏴‍☠️",
     )
+    /** our own red star (not a Unicode emoji, drawn by the app) */
+    const val STAR = "\uE000"
     const val MAX = 5
 
     class Drink(val id: String, val icon: String, val cs: String, val en: String, val de: String, val price: Int) {
@@ -42,6 +45,9 @@ object Social {
         Drink("cocktail", "🍹", "Koktejl", "Cocktail", "Cocktail", 120),
         Drink("whisky", "🥃", "Whisky", "Whisky", "Whisky", 150),
         Drink("champagne", "🍾", "Šampaňské", "Champagne", "Champagner", 400),
+        Drink("juice", "🧃", "Džus s vodou (půllitr)", "Juice with water (pint)", "Saft mit Wasser (Maß)", 30),
+        Drink("jager", "🦌", "Jägermeister s Red Bullem", "Jägermeister & Red Bull", "Jägermeister mit Red Bull", 120),
+        Drink("wrussian", "🥛", "White Russian", "White Russian", "White Russian", 130),
     )
     /** Food works like drinks (bought for someone at the table, flies over and stays beside him). */
     val FOOD = listOf(
@@ -63,8 +69,18 @@ object Social {
         Drink("top", "🎩", "Cylindr", "Top hat", "Zylinder", 300),
         Drink("crown", "👑", "Koruna", "Crown", "Krone", 1000),
     )
-    fun hat(id: String) = HATS.firstOrNull { it.id == id }
-    fun hatIcon(id: String) = hat(id)?.icon ?: ""
+    /** Things the avatar sits in (drawn by the app around the picture). */
+    val MOUNTS = listOf(
+        Drink("kart", "🏎️", "Motokára", "Go-kart", "Gokart", 500),
+        Drink("horse", "🐎", "Kůň", "Horse", "Pferd", 800),
+        Drink("throne", "🪑", "Trůn", "Throne", "Thron", 1500),
+        Drink("ship", "⛵", "Pirátská loď", "Pirate ship", "Piratenschiff", 2000),
+    )
+    fun isMount(id: String) = MOUNTS.any { it.id == id }
+    fun hat(id: String) = HATS.firstOrNull { it.id == id } ?: MOUNTS.firstOrNull { it.id == id }
+    fun hatIcon(id: String) = HATS.firstOrNull { it.id == id }?.icon ?: ""
+    val TIP = Drink("tip", "💰", "Dýško", "Tip", "Trinkgeld", 0)
+    var myMounts by mutableStateOf<List<String>>(emptyList())
 
     /** Quick phrases for the short chat: my own (set in Settings), or these to start with. */
     private val strList = kotlinx.serialization.builtins.ListSerializer(String.serializer())
@@ -75,7 +91,23 @@ object Social {
         L("Bluf! 😏", "Bluff! 😏", "Bluff! 😏"), L("To jsem nečekal 😱", "Didn't see that coming 😱", "Das kam unerwartet 😱"),
         L("Ještě jednu?", "One more?", "Noch eine?"), L("Díky 🙏", "Thanks 🙏", "Danke 🙏"), L("Sorry 😅", "Sorry 😅", "Sorry 😅"),
         L("Pospěš si ⏳", "Hurry up ⏳", "Beeil dich ⏳"), L("Na zdraví 🍻", "Cheers 🍻", "Prost 🍻"),
+        L("Spálil jsi kartu?", "Did you burn a card?", "Hast du eine Karte verbrannt?"),
+        L("Díky za krásné rozdání $DEALER", "Thanks for the lovely deal $DEALER", "Danke fürs schöne Geben $DEALER"),
+        L("Podvádíš?", "Are you cheating?", "Schummelst du?"),
+        L("Když položím, ukážeš kartu?", "If I fold, will you show a card?", "Wenn ich passe, zeigst du eine Karte?"),
     )
+    /** in a quick message this becomes the dealer's name */
+    const val DEALER = "{dealer}"
+    fun dealerName(): String = Game.st.seats.getOrNull(Game.st.dealer)?.let { Game.pl(it).name } ?: ""
+    /** the new suggested messages also reach people who already wrote their own list (once) */
+    fun mergeNewPhrases() {
+        if (Game.getS("hr-phrases-v2") != null) return
+        Game.setS("hr-phrases-v2", "1")
+        val mine = Game.getS("hr-phrases") ?: return
+        val l = runCatching { Game.json.decodeFromString(strList, mine) }.getOrNull() ?: return
+        val add = defaultPhrases().takeLast(4).filter { it !in l }
+        if (add.isNotEmpty()) setPhrases(l + add)
+    }
     const val TEXT_MAX = 60
     private val BAD = listOf("kurv", "píč", "pič", "prdel", "kokot", "debil", "zmrd", "hovn", "čurák", "curak", "mrdk", "šuk", "fuck", "shit", "bitch", "cunt", "dick", "asshole")
     /** Short chat: one line, max 60 characters, rude words starred out. */
@@ -118,7 +150,7 @@ object Social {
 
     fun openPanel(t: String = "emoji", who: String? = null) {
         tab = t; target = who ?: target; open = true
-        if (t == "drink" || t == "food" || t == "hat" || bank == null) loadBank()
+        if (t == "drink" || t == "food" || t == "hat" || t == "tip" || bank == null) loadBank()
         if (t == "hat") loadHats()
     }
 
@@ -155,7 +187,7 @@ object Social {
     /** Drinks on the table for this player, newest first (only the last 15 minutes). */
     fun drinksFor(pid: String): List<TDrink> {
         val now = System.currentTimeMillis()
-        return drinks.filter { it.to == pid && !it.kind.startsWith("hat:") && now - it.t < KEEP && it.id !in gone }.sortedByDescending { it.id }
+        return drinks.filter { it.to == pid && !it.kind.startsWith("hat:") && it.kind != "tip" && now - it.t < KEEP && it.id !in gone }.sortedByDescending { it.id }
     }
 
     // ---------------- sending ----------------
@@ -173,7 +205,8 @@ object Social {
         } else botsAnswer(m)
     }
 
-    fun sendText(raw: String) {
+    fun sendText(raw0: String) {
+        val raw = raw0.replace(DEALER, dealerName()).trim()
         val t = clean(raw)
         if (t.isEmpty()) return
         say(myPid(), t)
@@ -203,11 +236,11 @@ object Social {
                     put("p_kind", kind); put("p_self", self)
                 }).jsonObject
                 Fame.applyWallet(r)
-                if (self) { myHats = (myHats + kind).distinct() }
+                if (self) { if (isMount(kind)) myMounts = (myMounts + kind).distinct() else myHats = (myHats + kind).distinct() }
                 onOk()
                 if (online) Online.poll()
                 else {
-                    Game.P[to]?.hat = kind
+                    if (isMount(kind)) Game.P[to]?.mount = kind else Game.P[to]?.hat = kind
                     if (!self) {
                         flies.add(Fly(localId++, myPid(), to, d.icon)); Game.saveLocal()
                         Game.scope.launch { delay(1600); say(to, listOf("😎", "🙏", "🥳", "👍", "❤️").random()) }
@@ -222,7 +255,12 @@ object Social {
         Game.scope.launch {
             try {
                 Supa.rpc("cf_hat_wear", buildJsonObject { put("p_kind", kind) })
-                Game.P["hero"]?.hat = kind; Game.P[Online.me]?.hat = kind; Game.bump()
+                when {
+                    kind == "-mount" -> { Game.P["hero"]?.mount = ""; Game.P[Online.me]?.mount = "" }
+                    isMount(kind) -> { Game.P["hero"]?.mount = kind; Game.P[Online.me]?.mount = kind }
+                    else -> { Game.P["hero"]?.hat = kind; Game.P[Online.me]?.hat = kind }
+                }
+                Game.bump()
                 if (Game.online()) Online.poll()
             } catch (e: Exception) { Game.toast(err(e)) }
         }
@@ -233,9 +271,12 @@ object Social {
         Game.scope.launch {
             try {
                 val o = Supa.rpc("cf_my_hats").jsonObject
-                myHats = (o["hats"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
+                val all = (o["hats"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
+                myHats = all.filter { !isMount(it) }; myMounts = all.filter { isMount(it) }
                 val h = o["hat"]?.jsonPrimitive?.contentOrNull ?: ""
-                Game.P["hero"]?.hat = h; Game.P[Online.me]?.hat = h; Game.bump()
+                val m = o["mount"]?.jsonPrimitive?.contentOrNull ?: ""
+                Game.P["hero"]?.hat = h; Game.P[Online.me]?.hat = h
+                Game.P["hero"]?.mount = m; Game.P[Online.me]?.mount = m; Game.bump()
             } catch (_: Exception) { }
         }
     }
@@ -265,6 +306,31 @@ object Social {
                         delay(1600)
                         say(to, listOf("🙏", "🍻", "😎👍", "❤️", "🥳", "🙏🍀").random())
                     }
+                }
+            } catch (e: Exception) { Game.toast(err(e)) }
+        }
+    }
+
+    /** A tip for the dealer, from the wallet. */
+    fun tip(to: String, amount: Int, onOk: () -> Unit = {}) {
+        val b = bank
+        if (b != null && b < amount) { Game.toast(L("V peněžence nemáš dost žetonů.", "Not enough chips in your wallet.", "Nicht genug Chips in deiner Geldbörse.")); return }
+        Game.scope.launch {
+            try {
+                val online = Game.online()
+                if (!SupaCfg.configured) throw IllegalStateException("offline")
+                Supa.ensureAuth()
+                val r = Supa.rpc("cf_tip", buildJsonObject {
+                    if (online) put("p_code", Online.code) else put("p_code", JsonNull)
+                    if (online) put("p_to", to) else put("p_to", JsonNull)
+                    put("p_amount", amount)
+                })
+                bank = r.jsonPrimitive.intOrNull ?: bank
+                onOk()
+                if (online) Online.poll()
+                else {
+                    flies.add(Fly(localId++, myPid(), to, TIP.icon))
+                    Game.scope.launch { delay(1500); say(to, listOf("🙏", "😎👍", "❤️", "🙏🍀", "🥳").random()) }
                 }
             } catch (e: Exception) { Game.toast(err(e)) }
         }
@@ -331,12 +397,17 @@ object Social {
             }
             if (!first) for (d in list) if (d.id > lastDrink) {
                 val isHat = d.kind.startsWith("hat:")
-                val dk = (if (isHat) hat(d.kind.drop(4)) else drink(d.kind)) ?: continue
+                val dk = (if (isHat) hat(d.kind.drop(4)) else if (d.kind == "tip") TIP else drink(d.kind)) ?: continue
+                if (d.kind == "tip") {
+                    flies.add(Fly(d.id, d.from, d.to, TIP.icon))
+                    if (d.to == me) { loadBank(); Game.toast(L("${Game.P[d.from]?.name ?: "?"} ti dal(a) dýško 💰", "${Game.P[d.from]?.name ?: "?"} tipped you 💰", "${Game.P[d.from]?.name ?: "?"} gab dir Trinkgeld 💰")) }
+                    continue
+                }
                 flies.add(Fly(d.id, d.from, d.to, dk.icon))
                 if (d.to == me && d.from != me) {
                     val who = Game.P[d.from]?.name ?: "?"
                     Game.toast(L("$who ti koupil(a) ${dk.icon} ${dk.cs}!", "$who bought you ${dk.icon} ${dk.en}!", "$who hat dir ${dk.icon} ${dk.de} spendiert!"))
-                    if (isHat) myHats = (myHats + d.kind.drop(4)).distinct()
+                    if (isHat) { val k = d.kind.drop(4); if (isMount(k)) myMounts = (myMounts + k).distinct() else myHats = (myHats + k).distinct() }
                 }
             }
             lastDrink = maxOf(lastDrink, list.maxOfOrNull { it.id } ?: 0L, 0L)

@@ -43,6 +43,8 @@ data class Player(
     var bot: Boolean = false,
     var bt: String? = null,
     var hat: String = "",
+    /** what the avatar sits in: kart, horse, throne, ship */
+    var mount: String = "",
     /** online games played together with this player */
     var games: Int = 0,
 )

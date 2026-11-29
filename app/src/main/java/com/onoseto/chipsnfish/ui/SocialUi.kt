@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -126,7 +129,7 @@ fun SocialFx(geo: Geo, w: Float, h: Float) {
                 ) {
                     val isText = b.text.any { it.isLetterOrDigit() }
                     if (isText) T(b.text, 14.sp, Color.Black, FontWeight.Bold, lineHeight = 17.sp, maxLines = 2, align = TextAlign.Center)
-                    else T(b.text, 24.sp, Color.Black, lineHeight = 32.sp, maxLines = 1)
+                    else EmojiLine(b.text, 24.sp)
                 }
             }
         }
@@ -222,13 +225,14 @@ fun SocialPop() {
             SmallPill("🍔 " + L("Jídlo", "Food", "Essen"), Social.tab == "food") { Social.openPanel("food") }
             SmallPill("🎩 " + L("Klobouk", "Hat", "Hut"), Social.tab == "hat") { Social.openPanel("hat") }
             Spacer(Modifier.weight(1f))
-            if (Social.tab == "drink" || Social.tab == "food" || Social.tab == "hat") T("💰 " + (Social.bank?.let { Game.fm(it) } ?: "…"), 14.sp, C.gold, num = true)
+            if (Social.tab == "tip") SmallPill("💰 " + L("Dýško", "Tip", "Trinkgeld"), true) {}
+            if (Social.tab == "drink" || Social.tab == "food" || Social.tab == "hat" || Social.tab == "tip") T("💰 " + (Social.bank?.let { Game.fm(it) } ?: "…"), 14.sp, C.gold, num = true)
             Box(Modifier.size(28.dp).clip(CircleShape).background(C.panel2).tap { Social.open = false }, contentAlignment = Alignment.Center) {
                 T("✕", 14.sp, C.muted, FontWeight.Bold)
             }
         }
         Box(Modifier.fillMaxWidth().height(164.dp)) {
-            when (Social.tab) { "emoji" -> EmojiTab(); "chat" -> ChatTab(); "hat" -> HatTab(); "food" -> DrinkTab(Social.FOOD); else -> DrinkTab(Social.DRINKS) }
+            when (Social.tab) { "emoji" -> EmojiTab(); "chat" -> ChatTab(); "hat" -> HatTab(); "tip" -> TipTab(); "food" -> DrinkTab(Social.FOOD); else -> DrinkTab(Social.DRINKS) }
         }
     }
 }
@@ -243,22 +247,22 @@ private fun EmojiTab() {
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (msg.isEmpty()) T(L("Vyber až 5 emoji…", "Pick up to 5 emoji…", "Bis zu 5 Emoji wählen…"), 12.5.sp, C.muted, modifier = Modifier.weight(1f), maxLines = 1)
-            else T(msg.joinToString("") { Social.EMOJI[it] }, 22.sp, modifier = Modifier.weight(1f), maxLines = 1, lineHeight = 28.sp)
+            else Box(Modifier.weight(1f)) { EmojiLine(msg.joinToString("") { Social.EMOJI[it] }, 22.sp) }
             T("${msg.size}/${Social.MAX}", 11.sp, if (msg.size >= Social.MAX) C.gold else C.muted, num = true)
             Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).tap { msg = msg.dropLast(1) }, contentAlignment = Alignment.Center) { T("⌫", 17.sp, C.muted) }
             Btn(L("Poslat", "Send", "Senden"), BK.GOLD, Modifier.width(88.dp), enabled = msg.isNotEmpty(), height = 32.dp) {
                 Social.send(msg); msg = emptyList(); Social.open = false
             }
         }
-        Social.EMOJI.chunked(10).forEachIndexed { r, row ->
+        Social.EMOJI.chunked(11).forEachIndexed { r, row ->
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 row.forEachIndexed { c, e ->
-                    val i = r * 10 + c
+                    val i = r * 11 + c
                     Box(
                         Modifier.size(35.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.04f))
                             .tap { if (msg.size < Social.MAX) msg = msg + i else Game.toast(L("Nejvíc 5 emoji na zprávu", "Max 5 emoji per message", "Höchstens 5 Emoji pro Nachricht")) },
                         contentAlignment = Alignment.Center,
-                    ) { T(e, 21.sp, lineHeight = 26.sp) }
+                    ) { EmojiLine(e, 21.sp) }
                 }
             }
         }
@@ -308,7 +312,7 @@ private fun ChatTab() {
             }
         }
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Social.phrases().forEach { ph -> SmallPill(ph, false) { Social.sendText(out(ph)); Social.open = false } }
+            Social.phrases().forEach { ph -> SmallPill(ph.replace(Social.DEALER, Social.dealerName()).trim(), false) { Social.sendText(out(ph)); Social.open = false } }
         }
         T(L("Max 60 znaků, jedna zpráva za 3 s. Sprostá slova se nahradí hvězdičkami.", "Max 60 characters, one message every 3 s. Rude words are starred out.", "Max. 60 Zeichen, eine Nachricht alle 3 s. Schimpfwörter werden ersetzt."), 10.sp, C.muted, maxLines = 1)
     }
@@ -325,16 +329,18 @@ private fun HatTab() {
     val who = seats.firstOrNull { it.pid == target }?.let { Game.pl(it) }
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         WhoRow(target, mine = true)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Social.HATS.forEach { x ->
+        // hats, then what to sit in
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            (Social.HATS + Social.MOUNTS).forEach { x ->
+                if (x === Social.MOUNTS.first()) Box(Modifier.width(1.dp).height(44.dp).background(C.line))
                 val on = x.id == pick
                 Column(
                     Modifier.width(66.dp).clip(RoundedCornerShape(10.dp)).background(if (on) C.gold.copy(alpha = 0.22f) else C.panel2)
                         .border(1.dp, if (on) C.gold else Color.Transparent, RoundedCornerShape(10.dp)).tap { pick = x.id }.padding(vertical = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    T(x.icon, 20.sp, lineHeight = 24.sp)
-                    T(x.name(), 9.5.sp, C.ink, FontWeight.Bold, maxLines = 1, lineHeight = 11.sp)
+                    if (Social.isMount(x.id)) MountIcon(x.id, Modifier.size(28.dp, 24.dp)) else T(x.icon, 20.sp, lineHeight = 24.sp)
+                    T(x.name(), 9.5.sp, C.ink, FontWeight.Bold, maxLines = 1, lineHeight = 11.sp, fit = true, modifier = Modifier.padding(horizontal = 2.dp))
                     T(Game.fm(x.price), 11.sp, C.gold, num = true, lineHeight = 13.sp)
                 }
             }
@@ -345,17 +351,75 @@ private fun HatTab() {
             "${d.icon} ${d.name()} " + L("pro", "for", "für") + " ${if (self) L("sebe", "me", "mich") else who?.name ?: "?"} · ${Game.fm(d.price)}",
             BK.GOLD, Modifier.fillMaxWidth(), enabled = who != null && enough, height = 32.dp,
         ) { Social.buyHat(target, pick) { Social.open = false } }
-        // my hats: what to wear
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        // what I have: tap to put on / sit in
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             val worn = Game.P["hero"]?.hat ?: ""
-            T(L("Nosím:", "Wearing:", "Trage:"), 10.5.sp, C.muted, FontWeight.Bold)
-            if (Social.myHats.isEmpty()) T(L("zatím žádný klobouk", "no hat yet", "noch kein Hut"), 10.5.sp, C.muted)
+            val mnt = Game.P["hero"]?.mount ?: ""
+            T(L("Mám:", "Mine:", "Meins:"), 10.5.sp, C.muted, FontWeight.Bold)
+            if (Social.myHats.isEmpty() && Social.myMounts.isEmpty()) T(L("zatím nic", "nothing yet", "noch nichts"), 10.5.sp, C.muted)
             Social.myHats.forEach { h ->
                 Box(Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).background(if (h == worn) C.gold.copy(alpha = 0.3f) else C.panel2)
                     .tap { Social.wearHat(h) }, contentAlignment = Alignment.Center) { T(Social.hatIcon(h), 14.sp, lineHeight = 17.sp) }
             }
             if (worn.isNotEmpty()) SmallPill(L("Sundat", "Take off", "Absetzen"), false) { Social.wearHat("") }
+            Social.myMounts.forEach { m ->
+                Box(Modifier.size(30.dp, 24.dp).clip(RoundedCornerShape(6.dp)).background(if (m == mnt) C.gold.copy(alpha = 0.3f) else C.panel2)
+                    .tap { Social.wearHat(m) }, contentAlignment = Alignment.Center) { MountIcon(m, Modifier.size(26.dp, 20.dp)) }
+            }
+            if (mnt.isNotEmpty()) SmallPill(L("Vystoupit", "Get off", "Absteigen"), false) { Social.wearHat("-mount") }
         }
+    }
+}
+
+/** A tip for the dealer. */
+@Composable
+private fun TipTab() {
+    watch()
+    val seats = Game.st.seats.filter { !it.out }
+    val target = Social.target?.takeIf { t -> seats.any { it.pid == t } && t != Social.myPid() } ?: seats.getOrNull(Game.st.dealer)?.pid
+    val who = seats.firstOrNull { it.pid == target }?.let { Game.pl(it) }
+    var amt by remember { mutableIntStateOf(25) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        T(L("Dýško pro dealera za hezké rozdání. Žetony jdou z tvé peněženky do jeho.", "A tip for the dealer for a nice deal. The chips go from your wallet to theirs.", "Trinkgeld für den Geber. Die Chips gehen aus deiner Geldbörse in seine."), 11.5.sp, C.muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(10, 25, 50, 100).forEach { a -> SmallPill("💰 " + Game.fm(a), amt == a) { amt = a } }
+        }
+        val bank = Social.bank
+        Btn(
+            if (who == null) L("Dealer není u stolu", "No dealer at the table", "Kein Geber am Tisch")
+            else "💰 " + L("Dát dýško", "Tip", "Trinkgeld geben") + " ${Game.fm(amt)} · ${who.name}",
+            BK.GOLD, Modifier.fillMaxWidth(), enabled = who != null && (bank == null || bank >= amt), height = 36.dp,
+        ) { Social.tip(target!!, amt) { Social.open = false } }
+    }
+}
+
+/** An emoji line; our own red star is drawn, the rest is text. */
+@Composable
+fun EmojiLine(text: String, size: androidx.compose.ui.unit.TextUnit) {
+    if (!text.contains(Social.STAR)) { T(text, size, Color.Black, lineHeight = (size.value * 1.3f).sp, maxLines = 1); return }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        text.split(Social.STAR).forEachIndexed { i, part ->
+            if (i > 0) RedStar(Modifier.size((size.value * 1.15f).dp))
+            if (part.isNotEmpty()) T(part, size, Color.Black, lineHeight = (size.value * 1.3f).sp, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+fun RedStar(modifier: Modifier) {
+    androidx.compose.foundation.Canvas(modifier) {
+        val c = androidx.compose.ui.geometry.Offset(size.width / 2, size.height * 0.54f)
+        val R = size.minDimension * 0.5f; val r = R * 0.42f
+        val path = androidx.compose.ui.graphics.Path()
+        for (k in 0 until 10) {
+            val a = -Math.PI / 2 + k * Math.PI / 5
+            val rr = if (k % 2 == 0) R else r
+            val x = c.x + (rr * Math.cos(a)).toFloat(); val y = c.y + (rr * Math.sin(a)).toFloat()
+            if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        drawPath(path, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFFFF4B4B), Color(0xFFC8102E)), 0f, size.height))
+        drawPath(path, Color.White, style = androidx.compose.ui.graphics.drawscope.Stroke(size.minDimension * 0.06f, join = androidx.compose.ui.graphics.StrokeJoin.Round))
     }
 }
 
@@ -370,7 +434,7 @@ private fun DrinkTab(list: List<Social.Drink>) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         WhoRow(target)
         // which drink
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             list.forEach { x ->
                 val on = x.id == pick
                 Column(
@@ -379,7 +443,7 @@ private fun DrinkTab(list: List<Social.Drink>) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     T(x.icon, 21.sp, lineHeight = 25.sp)
-                    T(x.name(), 9.5.sp, C.ink, FontWeight.Bold, maxLines = 1, lineHeight = 11.sp)
+                    T(x.name(), 9.5.sp, C.ink, FontWeight.Bold, maxLines = 1, lineHeight = 11.sp, fit = true, modifier = Modifier.padding(horizontal = 2.dp))
                     T(Game.fm(x.price), 11.sp, C.gold, num = true, lineHeight = 13.sp)
                 }
             }

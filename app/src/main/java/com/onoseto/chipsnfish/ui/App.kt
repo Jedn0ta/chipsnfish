@@ -363,7 +363,7 @@ private fun MenuScreen(onExit: () -> Unit) {
             }
         }
         if (holdFish && holdP.value > 0.02f) FishLoader(holdP.value)
-        LaunchedEffect(Unit) { while (true) { Sach.pollInvites(); kotlinx.coroutines.delay(8000) } }
+        LaunchedEffect(Unit) { com.onoseto.chipsnfish.online.Social.mergeNewPhrases(); while (true) { Sach.pollInvites(); kotlinx.coroutines.delay(8000) } }
         Sach.invites.firstOrNull()?.let { c ->
             Row(Modifier.align(Alignment.TopCenter).padding(top = 58.dp).zIndex(40f).clip(RoundedCornerShape(16.dp)).background(Color(0xF0241A12))
                 .border(1.dp, Color(0xFFF2DDB0), RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 8.dp),

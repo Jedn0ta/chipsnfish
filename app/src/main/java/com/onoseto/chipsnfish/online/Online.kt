@@ -34,9 +34,9 @@ import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 import kotlin.math.max
 
-class OPlayer(val uid: String, val name: String, val img: String?, val on: Boolean, val pending: Boolean, val left: Boolean, val hat: String? = null)
+class OPlayer(val uid: String, val name: String, val img: String?, val on: Boolean, val pending: Boolean, val left: Boolean, val hat: String? = null, val mount: String? = null)
 class OTable(val code: String, val name: String, val status: String, val players: Int, val host: Boolean = false)
-class OFriend(val uid: String, val name: String, val img: String, val online: Boolean, val table: String?, val email: String = "")
+class OFriend(val uid: String, val name: String, val img: String, val online: Boolean, val table: String?, val email: String = "", val hat: String = "", val mount: String = "")
 class OInvite(val id: Long, val code: String, val from: String, val name: String, val at: Long? = null, val duel: Boolean = false, val ans: String? = null)
 class OGroup(val id: String, val name: String, val owner: String, val members: List<OPlayer>, val tables: List<OTable>)
 
@@ -225,7 +225,7 @@ object Online {
             val uid = o["uid"]!!.jsonPrimitive.content
             OPlayer(uid, o["name"]?.jsonPrimitive?.contentOrNull ?: "?", o["img"]?.jsonPrimitive?.contentOrNull ?: oldImgs[uid],
                 o["on"]?.jsonPrimitive?.booleanOrNull ?: false, o["pending"]?.jsonPrimitive?.booleanOrNull ?: false, o["left"]?.jsonPrimitive?.booleanOrNull ?: false,
-                o["hat"]?.jsonPrimitive?.contentOrNull)
+                o["hat"]?.jsonPrimitive?.contentOrNull, o["mount"]?.jsonPrimitive?.contentOrNull)
         }
         val h = r["hole"]?.jsonObject
         holeHand = h?.get("hand")?.jsonPrimitive?.intOrNull ?: 0
@@ -282,6 +282,7 @@ object Online {
             p.name = if (op.uid == me) Game.P.getValue("hero").name else op.name
             if (op.img != null) p.img = op.img
             if (op.hat != null) { p.hat = op.hat; if (op.uid == me) Game.P.getValue("hero").hat = op.hat }
+            if (op.mount != null) { p.mount = op.mount; if (op.uid == me) Game.P.getValue("hero").mount = op.mount }
             if (op.uid != me) p.stored = true
         }
         for (st in v.seats) if (Game.P[st.pid] == null) Game.P[st.pid] = Player(st.pid, "?", stored = st.pid != me)
@@ -507,7 +508,7 @@ object Online {
                 friends = (Supa.rpc("cf_friends") as JsonArray).map { e ->
                     val o = e.jsonObject
                     OFriend(o["uid"]!!.jsonPrimitive.content, o["name"]?.jsonPrimitive?.contentOrNull ?: "?", o["img"]?.jsonPrimitive?.contentOrNull ?: "",
-                        o["online"]?.jsonPrimitive?.booleanOrNull ?: false, o["table"]?.jsonPrimitive?.contentOrNull, o["email"]?.jsonPrimitive?.contentOrNull ?: "")
+                        o["online"]?.jsonPrimitive?.booleanOrNull ?: false, o["table"]?.jsonPrimitive?.contentOrNull, o["email"]?.jsonPrimitive?.contentOrNull ?: "", o["hat"]?.jsonPrimitive?.contentOrNull ?: "", o["mount"]?.jsonPrimitive?.contentOrNull ?: "")
                 }
                 // friends always show up in the statistics
                 var added = false
