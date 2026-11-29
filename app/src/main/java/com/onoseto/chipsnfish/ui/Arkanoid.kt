@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -341,6 +343,8 @@ fun Arkanoid() {
     var restart by remember { mutableIntStateOf(0) }
     var top by remember { mutableStateOf<List<ArkTop>>(emptyList()) }
     var fieldW by remember { mutableStateOf(1f) }
+    var fieldRight by remember { mutableStateOf(Float.MAX_VALUE) }
+    var rootX by remember { mutableStateOf(0f) }
     val hexCache = remember { HexCache() }
     val tm = rememberTextMeasurer()
 
@@ -381,9 +385,11 @@ fun Arkanoid() {
     }
     // the paddle follows the finger anywhere on the screen (also the black side), relative to where you touched
     Box(
-        Modifier.fillMaxSize().zIndex(80f).background(Color.Black).pointerInput(Unit) {
+        Modifier.fillMaxSize().zIndex(80f).background(Color.Black).onGloballyPositioned { rootX = it.positionInRoot().x }.pointerInput(Unit) {
             awaitEachGesture {
                 val d = awaitFirstDown()
+                // touching right of the playfield = fire / let the ball go (and you can still slide the paddle)
+                if (d.position.x > fieldRight) { g.launch(); g.fire() }
                 val startPx = g.px; val startX = d.position.x
                 while (true) {
                     val e = awaitPointerEvent()
@@ -403,7 +409,7 @@ fun Arkanoid() {
                 ArcadeText("◀  ▶", 14.sp, Color(0x33FFFFFF), Modifier.padding(bottom = 18.dp))
             }
             // the playfield, 13:17
-            Box(Modifier.fillMaxHeight().padding(vertical = 4.dp).width(266.dp)) {
+            Box(Modifier.fillMaxHeight().padding(vertical = 4.dp).width(266.dp).onGloballyPositioned { fieldRight = it.positionInRoot().x - rootX + it.size.width + 10f }) {
                 Canvas(Modifier.fillMaxSize().onSizeChanged { fieldW = it.width.toFloat() }) {
                     @Suppress("UNUSED_EXPRESSION") frame
                     val u = size.width / FW
@@ -530,21 +536,18 @@ fun Arkanoid() {
                 }
                 if (rows.isEmpty()) ArcadeText("—", 11.sp, Color(0x66FFFFFF))
                 Spacer(Modifier.weight(1f))
-                // fire: launch the ball, let go of a caught one, shoot the laser
+                // the whole right side fires; this is just the arcade button to show where
                 val stuck = g.balls.any { it.stuck }
-                val label = when { stuck -> L("START", "START", "START"); g.power == 'L' -> L("PAL", "FIRE", "FEUER"); else -> L("PAL", "FIRE", "FEUER") }
-                Box(
-                    Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(29.dp))
-                        .background(Brush.verticalGradient(listOf(Color(0xFFFF6A6A), Color(0xFFD8262E), Color(0xFF8E1218))))
-                        .pointerInput(Unit) {
-                            awaitEachGesture {
-                                awaitFirstDown().consume()
-                                g.launch(); g.fire()
-                                waitForUpOrCancellation()
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) { ArcadeText(label, 20.sp, Color.White) }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Canvas(Modifier.size(46.dp)) {
+                        val c = center; val rr = size.minDimension / 2
+                        drawCircle(Brush.verticalGradient(listOf(Color(0xFFF4F4F4), Color(0xFF8A8A8A), Color(0xFF3C3C3C))), rr, c)
+                        drawCircle(Color(0xFF222222), rr * 0.80f, c)
+                        drawCircle(Brush.radialGradient(listOf(Color(0xFFFF8080), Color(0xFFE01818), Color(0xFF7A0808)), c - Offset(rr * 0.2f, rr * 0.25f), rr * 0.9f), rr * 0.70f, c)
+                        drawCircle(Color.White.copy(alpha = 0.35f), rr * 0.22f, c - Offset(rr * 0.25f, rr * 0.28f))
+                    }
+                    ArcadeText(if (stuck) "START" else if (g.power == 'L') L("PAL!", "FIRE!", "FEUER!") else L("PAL", "FIRE", "FEUER"), 14.sp, Color(0xFFFF2A2A))
+                }
             }
         }
     }
