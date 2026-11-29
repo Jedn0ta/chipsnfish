@@ -43,6 +43,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.text.TextStyle
@@ -132,7 +133,7 @@ private class ArkState {
         bricks.clear(); caps.clear(); shots.clear(); bits.clear()
         val rows = LEVELS[l % LEVELS.size]
         rows.forEachIndexed { r, row -> row.forEachIndexed { c, k ->
-            if (k != '.') bricks += Brick(c, r, k, when (k) { 's' -> 2 + l / 3; 'G' -> -1; else -> 1 })
+            if (k != '.') bricks += Brick(c, r, k, when (k) { 's' -> 2 + l / 8; 'G' -> -1; else -> 1 })
         } }
         power = ' '; pw = 2f; slowT = 0f
         speed = 8.5f + 0.6f * min(l, 8)
@@ -289,6 +290,30 @@ private class ArkState {
 
 private class ArkTop(val name: String, val score: Int, val me: Boolean)
 
+/** The hexagon background as three paths (top / right / left faces), built once per size. */
+private class HexCache {
+    var key = ""
+    var top = androidx.compose.ui.graphics.Path(); var right = androidx.compose.ui.graphics.Path(); var left = androidx.compose.ui.graphics.Path()
+    fun build(k: String, w: Float, oy: Float, u: Float) {
+        key = k
+        top = androidx.compose.ui.graphics.Path(); right = androidx.compose.ui.graphics.Path(); left = androidx.compose.ui.graphics.Path()
+        val rr = u * 0.62f
+        val hw = kotlin.math.sqrt(3f) * rr
+        var row = 0; var cy = oy
+        while (cy < oy + FH * u + rr) {
+            var cx = if (row % 2 == 0) 0f else hw / 2
+            while (cx < w + hw) {
+                fun v(deg: Float) = Offset(cx + rr * kotlin.math.cos(Math.toRadians(deg.toDouble())).toFloat(), cy + rr * kotlin.math.sin(Math.toRadians(deg.toDouble())).toFloat())
+                val p0 = v(-90f); val p1 = v(-30f); val p2 = v(30f); val p3 = v(90f); val p4 = v(150f); val p5 = v(210f); val c = Offset(cx, cy)
+                fun face(p: androidx.compose.ui.graphics.Path, a: Offset, b: Offset, d: Offset, e: Offset) { p.moveTo(a.x, a.y); p.lineTo(b.x, b.y); p.lineTo(d.x, d.y); p.lineTo(e.x, e.y); p.close() }
+                face(top, c, p5, p0, p1); face(right, c, p1, p2, p3); face(left, c, p3, p4, p5)
+                cx += hw
+            }
+            cy += rr * 1.5f; row++
+        }
+    }
+}
+
 private val Mono = androidx.compose.ui.text.font.FontFamily.Monospace
 
 @Composable
@@ -316,6 +341,7 @@ fun Arkanoid() {
     var restart by remember { mutableIntStateOf(0) }
     var top by remember { mutableStateOf<List<ArkTop>>(emptyList()) }
     var fieldW by remember { mutableStateOf(1f) }
+    val hexCache = remember { HexCache() }
     val tm = rememberTextMeasurer()
 
     fun loadTop() {
@@ -384,8 +410,14 @@ fun Arkanoid() {
                     val oy = (size.height - FH * u) / 2f
                     fun X(x: Float) = x * u
                     fun Y(y: Float) = oy + y * u
-                    // background: plain black, like the old arcade
-                    drawRect(Color.Black, Offset(0f, oy), Size(size.width, FH * u))
+                    // background: blue hexagon blocks, each shaded like a little cube
+                    drawRect(Color(0xFF0A1450), Offset(0f, oy), Size(size.width, FH * u))
+                    val hk = "${size.width}x${size.height}"
+                    if (hexCache.key != hk) hexCache.build(hk, size.width, oy, u)
+                    clipRect(0f, oy, size.width, oy + FH * u) {
+                        drawPath(hexCache.top, Color(0xFF2C4FD0)); drawPath(hexCache.right, Color(0xFF1B37A6)); drawPath(hexCache.left, Color(0xFF12267C))
+                        drawPath(hexCache.top, Color(0xFF0A1450), style = Stroke(1.2f))
+                    }
                     // chrome pipes with ribbed joints (top and sides)
                     val fr = u * 0.55f
                     val chrome = listOf(Color(0xFF6E6E6E), Color(0xFFF4F4F4), Color(0xFFB8B8B8), Color(0xFF7A7A7A), Color(0xFF3C3C3C))
@@ -410,6 +442,8 @@ fun Arkanoid() {
                     pipe(Offset(0f, oy - fr), Size(size.width, fr), false)
                     pipe(Offset(-fr, oy - fr), Size(fr, FH * u + fr), true)
                     pipe(Offset(size.width, oy - fr), Size(fr, FH * u + fr), true)
+                    // bricks cast a hard shadow down-right
+                    g.bricks.forEach { b -> drawRect(Color.Black.copy(alpha = 0.55f), Offset(X(b.c.toFloat()) + u * 0.25f, Y(TOP + b.r * BH) + u * 0.25f), Size(u, BH * u)) }
                     // bricks: flat colour, thin light edge top-left, dark edge bottom-right
                     g.bricks.forEach { b ->
                         val col = BRICKCOL[b.kind] ?: Color.White
@@ -445,8 +479,8 @@ fun Arkanoid() {
                         drawRect(Color(0xFFFF6A6A), Offset(pl + pwPx - u * 0.28f, pt - ph * 0.5f), Size(u * 0.16f, ph * 0.6f))
                     }
                     g.balls.forEach { b ->
-                        drawCircle(Color.Black.copy(alpha = 0.5f), R * u, Offset(X(b.x) + u * 0.12f, Y(b.y) + u * 0.12f))
-                        drawCircle(Brush.radialGradient(listOf(Color.White, Color(0xFFB8C2CF)), Offset(X(b.x) - R * u * 0.3f, Y(b.y) - R * u * 0.3f), R * u * 1.3f), R * u, Offset(X(b.x), Y(b.y)))
+                        drawCircle(Color.Black.copy(alpha = 0.7f), R * u, Offset(X(b.x) + u * 0.22f, Y(b.y) + u * 0.22f))
+                        drawCircle(Brush.radialGradient(listOf(Color.White, Color(0xFF9FE6FF), Color(0xFF3AA0D8)), Offset(X(b.x) - R * u * 0.35f, Y(b.y) - R * u * 0.35f), R * u * 1.5f), R * u, Offset(X(b.x), Y(b.y)))
                     }
                     // spare lives: little paddles in the bottom-left corner
                     repeat(min(g.lives - 1, 6).coerceAtLeast(0)) { i ->
@@ -480,16 +514,13 @@ fun Arkanoid() {
                         awaitEachGesture { awaitFirstDown().consume(); val up = waitForUpOrCancellation(); if (up != null) { save(g.score); Ark.on = false } }
                     }, contentAlignment = Alignment.Center) { ArcadeText("✕", 13.sp, Color.White) }
                 }
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    ArcadeText("SCORE", 13.sp, Color(0xFF6E6EFF))
-                    ArcadeText(g.score.toString().padStart(6, '0'), 15.sp, Color.White)
-                    ArcadeText("HIGH SCORE", 13.sp, Color(0xFF6E6EFF))
-                    ArcadeText(best.toString().padStart(6, '0'), 15.sp, Color(0xFFCCCCCC))
-                    ArcadeText("ROUND", 13.sp, Color(0xFFFF6EFF))
-                    ArcadeText("${g.level + 1}", 15.sp, Color.White)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column { ArcadeText("1UP", 14.sp, Color(0xFFFF2A2A)); ArcadeText(g.score.toString(), 15.sp, Color.White) }
+                    Column(horizontalAlignment = Alignment.End) { ArcadeText("HIGH SCORE", 14.sp, Color(0xFFFF2A2A)); ArcadeText(best.toString(), 15.sp, Color.White) }
                 }
+                ArcadeText("ROUND ${g.level + 1}", 13.sp, Color.White)
                 Spacer(Modifier.height(2.dp))
-                ArcadeText(L("PŘÁTELÉ", "FRIENDS", "FREUNDE"), 10.sp, Color(0xFFFF6EFF))
+                ArcadeText(L("HIGH SCORE PŘÁTEL", "FRIENDS' HIGH SCORES", "HIGHSCORE DER FREUNDE"), 11.sp, Color(0xFFFF2A2A))
                 val rows = top.ifEmpty { if (best > 0) listOf(ArkTop(Game.P["hero"]?.name ?: "YOU", best, true)) else emptyList() }
                 rows.take(6).forEachIndexed { i, r ->
                     Row(Modifier.fillMaxWidth()) {
